@@ -89,9 +89,31 @@ Command Palette → **AIGW: Configure AI Agents for this Workspace** → pick yo
 agent (Claude Code, Copilot, Cursor, Gemini, Cline…). Point that agent's MCP /
 tool runner at the gateway. One gateway governs them all.
 
-## Write your own policy
+## Edit policies from the UI (no YAML)
 
-Drop a JSON file in `.aigw/policies/` and restart the gateway:
+Open the **Control Panel → Policies** tab (or run **AIGW: Manage Policies**):
+
+- See every policy in `.aigw/policies/` with its decision and severity.
+- Fill the form — **name, language, severity, operation, decision, feedback** — and
+  **Save policy**. The extension writes the canonical JSON for you.
+- **Edit JSON** opens the file in the editor; **Delete** removes it.
+- **Restart the gateway** (Stop → Start) to apply changes.
+
+## Connect SonarQube
+
+**Control Panel → Integrations** tab (or **AIGW: Configure Integrations**):
+
+1. Enter your **Server URL** (e.g. `https://sonarcloud.io`), **Project key**, and **Token**.
+2. **Save** → written to `.aigw/integrations.json` (gitignored — your token stays local).
+3. **Test connection** → runs the real SonarQube Quality Gate and shows **PASS / FAIL**.
+4. In CI, the same file drives the gate:
+   ```bash
+   aigw sonar test            # exit 0 = gate OK, exit 1 = gate failed
+   ```
+
+## Write your own policy (manually)
+
+You can also drop a JSON file in `.aigw/policies/` directly and restart the gateway:
 
 ```jsonc
 {
@@ -208,9 +230,31 @@ Komut Paleti → **AIGW: Configure AI Agents for this Workspace** → ajanını 
 (Claude Code, Copilot, Cursor, Gemini, Cline…). O ajanın MCP / tool runner'ını
 gateway'e yönlendir. Tek gateway hepsini denetler.
 
-## Kendi politikanı yaz
+## Policy'yi arayüzden düzenle (YAML yok)
 
-`.aigw/policies/` içine bir JSON dosyası koy ve gateway'i yeniden başlat:
+**Control Panel → Policies** sekmesini aç (veya **AIGW: Manage Policies**):
+
+- `.aigw/policies/` içindeki her policy'yi kararı ve önem derecesiyle gör.
+- Formu doldur — **ad, dil, önem, işlem, karar, feedback** — ve **Save policy**'e bas.
+  Eklenti canonical JSON'u senin için yazar.
+- **Edit JSON** dosyayı editörde açar; **Delete** siler.
+- Değişikliğin uygulanması için **gateway'i yeniden başlat** (Stop → Start).
+
+## SonarQube'u bağla
+
+**Control Panel → Integrations** sekmesi (veya **AIGW: Configure Integrations**):
+
+1. **Server URL** (ör. `https://sonarcloud.io`), **Project key** ve **Token** gir.
+2. **Save** → `.aigw/integrations.json`'a yazılır (gitignore'lı — token'ın yerelde kalır).
+3. **Test connection** → gerçek SonarQube Quality Gate'i çalıştırır ve **PASS / FAIL** gösterir.
+4. CI'da aynı dosya gate'i besler:
+   ```bash
+   aigw sonar test            # exit 0 = gate OK, exit 1 = gate başarısız
+   ```
+
+## Kendi politikanı elle yaz
+
+`.aigw/policies/` içine doğrudan bir JSON dosyası da koyup gateway'i yeniden başlatabilirsin:
 
 ```jsonc
 {

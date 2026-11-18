@@ -69,7 +69,7 @@
     "viewsWelcome": [
       {
         "view": "aigw.status",
-        "contents": "The governance gateway is not running yet.\nStart it to begin enforcing policies on your AI coding agents.\n[$(play) Start Gateway](command:aigw.start)\n[$(dashboard) Open Dashboard](command:aigw.openDashboard)\n[$(mortar-board) Getting Started](command:aigw.openWalkthrough)\n[$(book) Tutorial — English / Türkçe](command:aigw.openTutorial)"
+        "contents": "The governance gateway is not running yet.\nStart it to begin enforcing policies on your AI coding agents.\n[$(play) Start Gateway](command:aigw.start)\n[$(dashboard) Open Control Panel](command:aigw.openDashboard)\n[$(law) Manage Policies](command:aigw.managePolicies)\n[$(plug) Configure Integrations](command:aigw.configureIntegrations)\n[$(mortar-board) Getting Started](command:aigw.openWalkthrough)\n[$(book) Tutorial — English / Türkçe](command:aigw.openTutorial)"
       }
     ],
     "commands": [
@@ -96,6 +96,16 @@
       {
         "command": "aigw.configureAgents",
         "title": "AIGW: Configure AI Agents for this Workspace",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "aigw.managePolicies",
+        "title": "AIGW: Manage Policies (create / edit)",
+        "icon": "$(law)"
+      },
+      {
+        "command": "aigw.configureIntegrations",
+        "title": "AIGW: Configure Integrations (SonarQube…)",
         "icon": "$(plug)"
       },
       {

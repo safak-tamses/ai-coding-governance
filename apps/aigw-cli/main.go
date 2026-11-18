@@ -22,6 +22,7 @@ import (
 	aigwexecution "github.com/ai-coding-governance/aigw/crates/aigw-execution"
 	aigwpolicy "github.com/ai-coding-governance/aigw/crates/aigw-policy"
 	aigwsandbox "github.com/ai-coding-governance/aigw/crates/aigw-sandbox"
+	aigwsonar "github.com/ai-coding-governance/aigw/plugins/sonar"
 )
 
 const version = "0.1.0"
@@ -45,6 +46,8 @@ func main() {
 		run(args)
 	case "ci":
 		ci(args)
+	case "sonar":
+		sonarCmd(args)
 	case "sandbox":
 		if len(args) == 1 && args[0] == "status" {
 			printJSON(aigwsandbox.Detect())
@@ -323,6 +326,58 @@ func doctor() {
 	fmt.Println("OK")
 }
 
+// integrationsFile is the per-workspace integration config the Policy/Integrations
+// UI writes. Secrets (tokens) stay local; this file is gitignored by convention.
+type integrationsFile struct {
+	Sonar struct {
+		URL        string `json:"url"`
+		Token      string `json:"token"`
+		ProjectKey string `json:"projectKey"`
+	} `json:"sonar"`
+}
+
+// sonarCmd runs the SonarQube Quality Gate for the workspace using the config in
+// .aigw/integrations.json (master plan §14.3). Exit 0 = gate OK, 1 = fail/error.
+func sonarCmd(args []string) {
+	if len(args) == 0 || args[0] != "test" {
+		fail("usage: aigw sonar test [--workspace <p>]")
+	}
+	fs := flag.NewFlagSet("sonar", flag.ExitOnError)
+	ws := fs.String("workspace", ".", "workspace root containing .aigw/integrations.json")
+	_ = fs.Parse(args[1:])
+
+	path := filepath.Join(*ws, ".aigw", "integrations.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		fail("sonar: cannot read " + path + " — configure Sonar first (AIGW: Configure Integrations)")
+	}
+	var cfg integrationsFile
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		fail("sonar: invalid integrations.json: " + err.Error())
+	}
+	if cfg.Sonar.URL == "" || cfg.Sonar.ProjectKey == "" {
+		fail("sonar: url and projectKey are required in .aigw/integrations.json")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	client := aigwsonar.NewClient(cfg.Sonar.URL, cfg.Sonar.Token)
+	status, failed, err := client.QualityGate(ctx, cfg.Sonar.ProjectKey)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "aigw sonar: connection failed — %v\n", err)
+		os.Exit(1)
+	}
+	if status == "OK" {
+		fmt.Printf("aigw sonar: Quality Gate PASS (project %s)\n", cfg.Sonar.ProjectKey)
+		return
+	}
+	fmt.Printf("aigw sonar: Quality Gate %s (project %s)\n", status, cfg.Sonar.ProjectKey)
+	for _, f := range failed {
+		fmt.Printf("  - %s\n", f)
+	}
+	os.Exit(1)
+}
+
 func printJSON(v any) {
 	b, _ := json.MarshalIndent(v, "", "  ")
 	fmt.Println(string(b))
@@ -347,6 +402,7 @@ USAGE:
   policy explain --rule <id>               explain a rule
   audit list | violations | export         read local audit (--file)
   run --workspace <p> [--policies <d>]     launch gateway-agent (MCP on stdio)
+  sonar test [--workspace <p>]             run SonarQube Quality Gate from .aigw/integrations.json
   sandbox status                           OS sandbox capability
   version | help
 `)

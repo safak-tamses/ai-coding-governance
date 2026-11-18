@@ -69,6 +69,10 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand("aigw.openDashboard", () => Dashboard.show(context, gw)),
 
+    vscode.commands.registerCommand("aigw.managePolicies", () => Dashboard.show(context, gw, "policies")),
+
+    vscode.commands.registerCommand("aigw.configureIntegrations", () => Dashboard.show(context, gw, "integrations")),
+
     vscode.commands.registerCommand("aigw.start", async () => {
       await ensureWorkspaceScaffold();
       await gw.start();
