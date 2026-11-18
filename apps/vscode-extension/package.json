@@ -1,0 +1,222 @@
+{
+  "name": "aigw-vscode",
+  "displayName": "AIGW — AI Coding Governance",
+  "description": "Govern every AI coding agent (Claude Code, Copilot, Cursor, Gemini, Cline…) from inside VS Code: live policy enforcement, sandboxing, and an audit trail of every ALLOW / DENY decision.",
+  "version": "0.1.0",
+  "publisher": "aigw",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other",
+    "Linters",
+    "AI"
+  ],
+  "keywords": [
+    "ai",
+    "governance",
+    "security",
+    "policy",
+    "copilot",
+    "claude",
+    "cursor",
+    "agent"
+  ],
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/safak-tamses/ai-coding-governance.git",
+    "directory": "apps/vscode-extension"
+  },
+  "homepage": "https://github.com/safak-tamses/ai-coding-governance/tree/main/apps/vscode-extension",
+  "galleryBanner": {
+    "color": "#1b1140",
+    "theme": "dark"
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "aigw",
+          "title": "AI Governance",
+          "icon": "media/shield.svg"
+        }
+      ]
+    },
+    "views": {
+      "aigw": [
+        {
+          "id": "aigw.status",
+          "name": "Governance",
+          "icon": "media/shield.svg"
+        },
+        {
+          "id": "aigw.agents",
+          "name": "AI Agents"
+        },
+        {
+          "id": "aigw.decisions",
+          "name": "Recent Decisions"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "aigw.status",
+        "contents": "The governance gateway is not running yet.\nStart it to begin enforcing policies on your AI coding agents.\n[$(play) Start Gateway](command:aigw.start)\n[$(book) Open Dashboard](command:aigw.openDashboard)\n[$(mortar-board) Getting Started](command:aigw.openWalkthrough)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "aigw.openDashboard",
+        "title": "AIGW: Open Governance Dashboard",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "aigw.start",
+        "title": "AIGW: Start Gateway",
+        "icon": "$(play)"
+      },
+      {
+        "command": "aigw.stop",
+        "title": "AIGW: Stop Gateway",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "aigw.runDemo",
+        "title": "AIGW: Run Policy Demo (field injection → DENY)",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "aigw.configureAgents",
+        "title": "AIGW: Configure AI Agents for this Workspace",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "aigw.openWalkthrough",
+        "title": "AIGW: Open Getting Started Walkthrough",
+        "icon": "$(mortar-board)"
+      },
+      {
+        "command": "aigw.refresh",
+        "title": "AIGW: Refresh",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "aigw.openDashboard",
+          "when": "view == aigw.status",
+          "group": "navigation@1"
+        },
+        {
+          "command": "aigw.refresh",
+          "when": "view == aigw.status || view == aigw.agents || view == aigw.decisions",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "AI Coding Governance",
+      "properties": {
+        "aigw.gatewayPath": {
+          "type": "string",
+          "default": "gateway-agent",
+          "description": "Path to the aigw gateway-agent binary. Use an absolute path, or leave as 'gateway-agent' to resolve it from PATH."
+        },
+        "aigw.policiesDir": {
+          "type": "string",
+          "default": ".aigw/policies",
+          "description": "Directory (relative to the workspace root) containing compiled *.json policies."
+        },
+        "aigw.auditPath": {
+          "type": "string",
+          "default": ".aigw/audit.jsonl",
+          "description": "Audit log path (relative to the workspace root) that the Recent Decisions view tails."
+        },
+        "aigw.provider": {
+          "type": "string",
+          "default": "claude-code",
+          "description": "The agent provider id this workspace runs (claude-code, copilot-cli, cursor, gemini-cli, cline, …)."
+        },
+        "aigw.autoStart": {
+          "type": "boolean",
+          "default": false,
+          "description": "Start the governance gateway automatically when a workspace with an .aigw folder is opened."
+        }
+      }
+    },
+    "walkthroughs": [
+      {
+        "id": "aigw.gettingStarted",
+        "title": "Govern your AI coding agents",
+        "description": "Put every AI agent behind one policy gateway in under 3 minutes.",
+        "steps": [
+          {
+            "id": "what",
+            "title": "What AIGW does",
+            "description": "AIGW sits between your AI coding agents and your repository. Every file edit, shell command, and tool call is checked against your policies and recorded — so an agent can help, but never do something it shouldn't.",
+            "media": {
+              "image": "resources/how-it-works.png",
+              "altText": "An AI agent routing a code change through a policy gateway that approves or blocks it."
+            }
+          },
+          {
+            "id": "configure",
+            "title": "Connect your AI agents",
+            "description": "One gateway governs them all. Point your installed agents (Claude Code, Copilot, Cursor, Gemini, Cline…) at AIGW.\n[Configure Agents](command:aigw.configureAgents)",
+            "media": {
+              "image": "resources/agents.png",
+              "altText": "Many AI agent tiles connected to one central governance hub."
+            }
+          },
+          {
+            "id": "start",
+            "title": "Start the gateway",
+            "description": "Launch the local governance runtime for this workspace.\n[Start Gateway](command:aigw.start)",
+            "media": {
+              "image": "resources/hero.png",
+              "altText": "The AIGW security gateway."
+            }
+          },
+          {
+            "id": "demo",
+            "title": "See a policy in action",
+            "description": "Run the built-in demo: AIGW blocks a Java field-injection edit and tells the agent to use constructor injection instead.\n[Run Policy Demo](command:aigw.runDemo)",
+            "media": {
+              "markdown": "resources/demo.md"
+            }
+          },
+          {
+            "id": "dashboard",
+            "title": "Watch the live dashboard",
+            "description": "Open the dashboard to see decisions stream in as your agents work.\n[Open Dashboard](command:aigw.openDashboard)",
+            "media": {
+              "image": "resources/hero.png",
+              "altText": "The AIGW governance dashboard."
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "node esbuild.js --production",
+    "watch": "node esbuild.js --watch",
+    "compile": "tsc -p ./ --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "20.14.0",
+    "@types/vscode": "1.90.0",
+    "esbuild": "0.23.1",
+    "typescript": "5.6.3"
+  }
+}
