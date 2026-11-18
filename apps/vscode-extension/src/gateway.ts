@@ -66,7 +66,14 @@ export class GatewayController {
       return;
     }
 
-    const bin = this.cfg("gatewayPath", "gateway-agent");
+    const binSetting = this.cfg("gatewayPath", "gateway-agent");
+    const bin = this.resolveBinary(binSetting);
+    if (!bin) {
+      this.setState("stopped");
+      this.log(`gateway binary not found: ${binSetting}`);
+      void this.showBinaryHelp(binSetting);
+      return;
+    }
     const policiesDir = path.join(root, this.cfg("policiesDir", ".aigw/policies"));
     const auditPath = this.auditFile()!;
     fs.mkdirSync(path.dirname(auditPath), { recursive: true });
@@ -117,6 +124,62 @@ export class GatewayController {
     } catch (e: any) {
       this.setState("error");
       this.log(`initialize failed: ${e.message}`);
+    }
+  }
+
+  /** Resolve the gateway binary to an absolute path, or undefined if missing. */
+  private resolveBinary(bin: string): string | undefined {
+    const isExecutable = (p: string): boolean => {
+      try {
+        fs.accessSync(p, fs.constants.X_OK);
+        return fs.statSync(p).isFile();
+      } catch {
+        return false;
+      }
+    };
+    // Absolute or relative path given → check it directly.
+    if (bin.includes("/") || bin.includes("\\")) {
+      const abs = path.isAbsolute(bin)
+        ? bin
+        : path.join(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "", bin);
+      return isExecutable(abs) ? abs : undefined;
+    }
+    // Bare name → search PATH (plus common install dirs Homebrew/Go use).
+    const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+    const extra = ["/opt/homebrew/bin", "/usr/local/bin", path.join(process.env.HOME ?? "", "go", "bin")];
+    for (const dir of [...dirs, ...extra]) {
+      const candidate = path.join(dir, bin);
+      if (isExecutable(candidate)) {
+        return candidate;
+      }
+    }
+    return undefined;
+  }
+
+  private async showBinaryHelp(binSetting: string): Promise<void> {
+    const buildCmd = "go build -o /usr/local/bin/gateway-agent ./apps/gateway-agent";
+    const copyBuild = "Copy build command";
+    const setPath = "Set gateway path…";
+    const choice = await vscode.window.showErrorMessage(
+      `AIGW: the gateway binary "${binSetting}" was not found. Build it from the monorepo, or set "aigw.gatewayPath" to its location.`,
+      copyBuild,
+      setPath
+    );
+    if (choice === copyBuild) {
+      await vscode.env.clipboard.writeText(buildCmd);
+      vscode.window.showInformationMessage(`Copied: ${buildCmd}`);
+    } else if (choice === setPath) {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectFiles: true,
+        canSelectMany: false,
+        title: "Select the gateway-agent binary",
+      });
+      if (picked?.[0]) {
+        await vscode.workspace
+          .getConfiguration("aigw")
+          .update("gatewayPath", picked[0].fsPath, vscode.ConfigurationTarget.Global);
+        vscode.window.showInformationMessage("AIGW: gateway path saved. Press Start again.");
+      }
     }
   }
 

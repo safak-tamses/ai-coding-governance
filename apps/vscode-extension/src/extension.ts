@@ -77,7 +77,16 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("aigw.stop", () => gw.stop()),
 
     vscode.commands.registerCommand("aigw.runDemo", async () => {
+      if (!vscode.workspace.workspaceFolders?.length) {
+        vscode.window.showErrorMessage("AIGW: open a folder first, then run the demo.");
+        return;
+      }
       await ensureWorkspaceScaffold();
+      await gw.start();
+      if (gw.state !== "running") {
+        // start() already surfaced an actionable message (e.g. binary missing).
+        return;
+      }
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: "AIGW: evaluating a field-injection edit…" },
         async () => {
@@ -136,6 +145,11 @@ export function activate(context: vscode.ExtensionContext) {
         false
       )
     ),
+
+    vscode.commands.registerCommand("aigw.openTutorial", () => {
+      const tutorial = vscode.Uri.joinPath(context.extensionUri, "TUTORIAL.md");
+      void vscode.commands.executeCommand("markdown.showPreview", tutorial);
+    }),
 
     vscode.commands.registerCommand("aigw.refresh", () => {
       statusTree.refresh();
