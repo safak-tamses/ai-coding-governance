@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aigateway.io/schemas/policy/v1.json",
+  "title": "AIGW Policy",
+  "description": "Canonical policy schema (master plan §9.5, §11.3). The Policy Builder form and the YAML editor MUST both produce documents that validate against this schema.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": { "const": "aigateway.io/v1" },
+    "kind": { "const": "Policy" },
+    "metadata": {
+      "type": "object",
+      "required": ["id", "version", "owner"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+        "owner": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "required": ["rules"],
+      "properties": {
+        "scope": {
+          "type": "object",
+          "properties": {
+            "languages": { "type": "array", "items": { "type": "string" } },
+            "frameworks": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "enforcement": { "enum": ["observe", "warn", "block", "approval", "remediate"] },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "trigger", "severity", "validator", "action"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+              "trigger": {
+                "enum": [
+                  "prompt_submission",
+                  "before_tool_execution",
+                  "after_tool_execution",
+                  "after_tool_batch",
+                  "before_task_completion",
+                  "repository_event",
+                  "pull_request_event",
+                  "ci_validation",
+                  "scheduled_scan"
+                ]
+              },
+              "operation": { "type": "string" },
+              "severity": { "enum": ["low", "medium", "high", "critical"] },
+              "validator": {
+                "type": "object",
+                "required": ["type"],
+                "properties": { "type": { "type": "string" } }
+              },
+              "action": {
+                "type": "object",
+                "properties": {
+                  "decision": { "enum": ["ALLOW", "DENY", "APPROVAL_REQUIRED", "TRANSFORM"] },
+                  "mode": { "enum": ["observe", "warn", "block", "approval", "remediate"] },
+                  "max_attempts": { "type": "integer", "minimum": 1 },
+                  "feedback": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

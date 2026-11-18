@@ -1,0 +1,19 @@
+# nfpm config to build .deb and .rpm: `nfpm pkg --packager deb` / `--packager rpm`
+# (master plan §12). Expects release binaries in dist/release/${VERSION}.
+name: aigw
+arch: amd64
+platform: linux
+version: ${VERSION}
+section: devel
+maintainer: AI Coding Governance Platform
+description: AI Coding Governance Platform — local gateway, CLI and control plane
+license: MIT
+contents:
+  - src: dist/release/${VERSION}/gateway-agent-linux-amd64
+    dst: /usr/local/bin/gateway-agent
+  - src: dist/release/${VERSION}/aigw-cli-linux-amd64
+    dst: /usr/local/bin/aigw
+  - src: dist/release/${VERSION}/control-plane-linux-amd64
+    dst: /usr/local/bin/control-plane
+  - src: deployment/linux/aigw-gateway.service
+    dst: /lib/systemd/system/aigw-gateway.service

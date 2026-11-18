@@ -1,0 +1,8 @@
+name: pr-policy
+on:
+  pull_request:
+jobs:
+  policy-gate:
+    uses: ./.github/workflows/policy-gate.yml
+    with:
+      base: ${{ github.event.pull_request.base.sha }}

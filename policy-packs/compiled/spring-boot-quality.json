@@ -1,0 +1,43 @@
+{
+  "apiVersion": "aigateway.io/v1",
+  "kind": "Policy",
+  "scope_level": 5,
+  "metadata": {
+    "id": "spring-boot-quality",
+    "version": "1.0.0",
+    "owner": "enterprise-architecture",
+    "description": "Corporate Spring Boot engineering rules (compiled)"
+  },
+  "spec": {
+    "scope": { "languages": ["java"], "frameworks": ["spring-boot"] },
+    "enforcement": "block",
+    "rules": [
+      {
+        "id": "no-field-injection",
+        "trigger": "before_tool_execution",
+        "operation": "workspace.apply_patch",
+        "severity": "CRITICAL",
+        "validator": { "type": "ast", "engine": "java", "rule": "no-field-injection" },
+        "action": { "decision": "DENY", "feedback": "Field injection is prohibited. Use constructor injection." }
+      },
+      {
+        "id": "approved-dependencies",
+        "trigger": "before_tool_execution",
+        "operation": "workspace.apply_patch",
+        "severity": "HIGH",
+        "validator": {
+          "type": "dependency_registry",
+          "params": { "allowlist": ["org.springframework.boot:spring-boot-starter-web", "org.springframework.boot:spring-boot-starter"] }
+        },
+        "action": { "decision": "DENY", "feedback": "This dependency or version is not approved by company policy." }
+      },
+      {
+        "id": "minimum-test-coverage",
+        "trigger": "before_task_completion",
+        "severity": "HIGH",
+        "validator": { "type": "jacoco", "params": { "minimum_coverage": 80 } },
+        "action": { "mode": "REMEDIATE", "max_attempts": 3, "feedback": "Required test coverage is not satisfied. Add the missing tests." }
+      }
+    ]
+  }
+}

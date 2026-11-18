@@ -1,0 +1,6 @@
+services:
+  control-plane:
+    build: { context: ../.., dockerfile: deployment/docker/Dockerfile, target: control-plane }
+    ports: ["8080:8080"]
+    environment: { AIGW_CONTROL_PLANE_ADDR: ":8080" }
+    restart: unless-stopped

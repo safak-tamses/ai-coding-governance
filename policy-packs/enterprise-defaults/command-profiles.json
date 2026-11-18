@@ -1,0 +1,13 @@
+{
+  "command_profiles": {
+    "maven-test":      { "executable": "mvn",    "allowed_arguments": ["test", "-Dtest=*"], "working_directory": "workspace", "network_profile": "dependency-registry-only", "timeout_seconds": 600, "memory_limit_mb": 4096, "sandbox": true },
+    "maven-build":     { "executable": "mvn",    "allowed_arguments": ["-B package -DskipTests", "package"], "working_directory": "workspace", "network_profile": "dependency-registry-only", "timeout_seconds": 900, "memory_limit_mb": 4096, "sandbox": true },
+    "maven-compile":   { "executable": "mvn",    "allowed_arguments": ["-B compile", "compile"], "working_directory": "workspace", "network_profile": "dependency-registry-only", "timeout_seconds": 600, "memory_limit_mb": 4096, "sandbox": true },
+    "maven-checkstyle":{ "executable": "mvn",    "allowed_arguments": ["checkstyle:check"], "working_directory": "workspace", "network_profile": "denied", "timeout_seconds": 300, "memory_limit_mb": 2048, "sandbox": true },
+    "gradle-test":     { "executable": "gradle", "allowed_arguments": ["test"], "working_directory": "workspace", "network_profile": "dependency-registry-only", "timeout_seconds": 600, "memory_limit_mb": 4096, "sandbox": true },
+    "npm-test":        { "executable": "npm",    "allowed_arguments": ["test", "run test"], "working_directory": "workspace", "network_profile": "denied", "timeout_seconds": 600, "memory_limit_mb": 2048, "sandbox": true },
+    "npm-build":       { "executable": "npm",    "allowed_arguments": ["run build"], "working_directory": "workspace", "network_profile": "dependency-registry-only", "timeout_seconds": 600, "memory_limit_mb": 2048, "sandbox": true },
+    "npm-lint":        { "executable": "npm",    "allowed_arguments": ["run lint"], "working_directory": "workspace", "network_profile": "denied", "timeout_seconds": 300, "memory_limit_mb": 2048, "sandbox": true },
+    "python-test":     { "executable": "pytest", "allowed_arguments": ["-q"], "working_directory": "workspace", "network_profile": "denied", "timeout_seconds": 600, "memory_limit_mb": 2048, "sandbox": true }
+  }
+}

@@ -1,0 +1,55 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+jobs:
+  # Full suite across multiple real environments so the Landlock (real Linux
+  # kernel), PostgreSQL (embedded) and cross-platform paths are each exercised
+  # on more than one OS — not a single local machine.
+  go:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-22.04, macos-latest, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go build ./...
+      - run: go vet ./...
+      # On Linux runners this runs the real-kernel Landlock enforcement test and
+      # the embedded-PostgreSQL test natively; on macOS it runs the sandbox-exec
+      # path. The embedded Postgres test can be skipped with AIGW_SKIP_PG=1.
+      - run: go test ./...
+      - name: Cross-compile all targets
+        run: |
+          GOOS=linux   GOARCH=amd64 go build ./...
+          GOOS=linux   GOARCH=arm64 go build ./...
+          GOOS=windows GOARCH=amd64 go build ./...
+          GOOS=darwin  GOARCH=arm64 go build ./...
+
+  # Dedicated Linux job that asserts Landlock is actually present and enforced on
+  # the CI kernel (addresses "single local environment" for Landlock).
+  landlock-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: Landlock runtime enforcement on the CI kernel
+        run: |
+          echo "kernel: $(uname -r)  LSMs: $(cat /sys/kernel/security/lsm)"
+          go test -v -run Landlock ./crates/aigw-sandbox/...
+          GOOS=linux go build -o /tmp/landlock-check ./tools/landlock-check
+          LLBASE=/var/tmp /tmp/landlock-check
+
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/admin-console } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: npm install
+      - run: npm run build

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AIGW MCP Tool Contract v1",
+  "description": "Canonical tool set exposed by the gateway MCP server (master plan §4.2). Phase 0 deliverable. Each tool is scoped per agent; agents are not given every tool.",
+  "version": "1.0.0",
+  "tools": [
+    {
+      "name": "workspace.read_file",
+      "mutating": false,
+      "input": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string" } } }
+    },
+    {
+      "name": "workspace.list_files",
+      "mutating": false,
+      "input": { "type": "object", "properties": { "glob": { "type": "string" } } }
+    },
+    {
+      "name": "workspace.search",
+      "mutating": false,
+      "input": { "type": "object", "required": ["query"], "properties": { "query": { "type": "string" } } }
+    },
+    {
+      "name": "workspace.create_file",
+      "mutating": true,
+      "input": {
+        "type": "object",
+        "required": ["path", "content"],
+        "properties": { "path": { "type": "string" }, "content": { "type": "string" } }
+      }
+    },
+    {
+      "name": "workspace.apply_patch",
+      "mutating": true,
+      "input": {
+        "type": "object",
+        "required": ["path", "patch", "base_hash"],
+        "properties": {
+          "path": { "type": "string" },
+          "patch": { "type": "string", "description": "unified diff" },
+          "base_hash": { "type": "string", "description": "optimistic concurrency guard (§8.1)" }
+        }
+      }
+    },
+    {
+      "name": "process.run_profile",
+      "mutating": true,
+      "input": {
+        "type": "object",
+        "required": ["profile"],
+        "properties": {
+          "profile": { "type": "string", "description": "registered command profile id (§8.2)" },
+          "args": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    {
+      "name": "git.status",
+      "mutating": false,
+      "input": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "git.diff",
+      "mutating": false,
+      "input": { "type": "object", "properties": { "ref": { "type": "string" } } }
+    },
+    {
+      "name": "quality.evaluate",
+      "mutating": false,
+      "input": { "type": "object", "properties": { "scope": { "type": "string" } } }
+    },
+    {
+      "name": "policy.explain",
+      "mutating": false,
+      "input": { "type": "object", "required": ["rule"], "properties": { "rule": { "type": "string" } } }
+    }
+  ],
+  "result_contract": {
+    "description": "Every tool result is wrapped in the canonical decision response (master plan §18.2).",
+    "ref": "../api/README.md#decision-response"
+  }
+}

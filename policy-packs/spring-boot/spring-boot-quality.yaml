@@ -1,0 +1,54 @@
+apiVersion: aigateway.io/v1
+kind: Policy
+
+metadata:
+  id: spring-boot-quality
+  version: 1.0.0
+  owner: enterprise-architecture
+  description: Corporate Spring Boot engineering rules
+
+spec:
+  scope:
+    languages: [java]
+    frameworks: [spring-boot]
+
+  enforcement: block
+
+  rules:
+    - id: no-field-injection
+      trigger: before_tool_execution
+      operation: workspace.apply_patch
+      severity: critical
+      validator:
+        type: ast
+        engine: java
+        rule: no-field-injection
+      action:
+        decision: DENY
+        feedback: >
+          Field injection is prohibited. Use constructor injection.
+
+    - id: approved-dependencies
+      trigger: before_tool_execution
+      operation: workspace.apply_patch
+      severity: high
+      validator:
+        type: dependency_registry
+        registry: corporate-artifactory
+        allowlist: approved-java-libraries
+      action:
+        decision: DENY
+        feedback: >
+          This dependency or version is not approved by company policy.
+
+    - id: minimum-test-coverage
+      trigger: before_task_completion
+      severity: high
+      validator:
+        type: jacoco
+        minimum_coverage: 80
+      action:
+        mode: remediate
+        max_attempts: 3
+        feedback: >
+          Required test coverage is not satisfied. Add the missing tests.

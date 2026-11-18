@@ -1,0 +1,76 @@
+# Registered command profiles for the Process Broker (master plan §8.2).
+# The agent never receives a raw shell string; it may only invoke a named
+# profile. Executable paths are pinned, arguments are parsed and validated,
+# and the process runs inside the sandbox with resource limits.
+command_profiles:
+  maven-test:
+    executable: mvn
+    allowed_arguments: ["test", "-Dtest=*"]
+    working_directory: workspace
+    network_profile: dependency-registry-only
+    timeout_seconds: 600
+    memory_limit_mb: 4096
+
+  maven-build:
+    executable: mvn
+    allowed_arguments: ["-B", "package", "-DskipTests"]
+    working_directory: workspace
+    network_profile: dependency-registry-only
+    timeout_seconds: 900
+    memory_limit_mb: 4096
+
+  maven-compile:
+    executable: mvn
+    allowed_arguments: ["-B", "compile"]
+    working_directory: workspace
+    network_profile: dependency-registry-only
+    timeout_seconds: 600
+    memory_limit_mb: 4096
+
+  maven-checkstyle:
+    executable: mvn
+    allowed_arguments: ["checkstyle:check"]
+    working_directory: workspace
+    network_profile: denied
+    timeout_seconds: 300
+    memory_limit_mb: 2048
+
+  gradle-test:
+    executable: gradle
+    allowed_arguments: ["test"]
+    working_directory: workspace
+    network_profile: dependency-registry-only
+    timeout_seconds: 600
+    memory_limit_mb: 4096
+
+  npm-test:
+    executable: npm
+    allowed_arguments: ["test", "run test"]
+    working_directory: workspace
+    network_profile: denied
+    timeout_seconds: 600
+    memory_limit_mb: 2048
+
+  npm-build:
+    executable: npm
+    allowed_arguments: ["run build"]
+    working_directory: workspace
+    network_profile: dependency-registry-only
+    timeout_seconds: 600
+    memory_limit_mb: 2048
+
+  npm-lint:
+    executable: npm
+    allowed_arguments: ["run lint"]
+    working_directory: workspace
+    network_profile: denied
+    timeout_seconds: 300
+    memory_limit_mb: 2048
+
+  python-test:
+    executable: pytest
+    allowed_arguments: ["-q"]
+    working_directory: workspace
+    network_profile: denied
+    timeout_seconds: 600
+    memory_limit_mb: 2048

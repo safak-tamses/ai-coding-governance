@@ -1,0 +1,16 @@
+[Unit]
+Description=AIGW Local Governance Runtime (gateway-agent)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/gateway-agent serve --workspace %h/work --policies /etc/aigw/policies
+Restart=on-failure
+# Fail-closed: if the daemon dies, controlled execution is unavailable.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/work /var/lib/aigw
+
+[Install]
+WantedBy=default.target

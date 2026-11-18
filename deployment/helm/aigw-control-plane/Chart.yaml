@@ -1,0 +1,6 @@
+apiVersion: v2
+name: aigw-control-plane
+description: Enterprise Control Plane for the AI Coding Governance Platform
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

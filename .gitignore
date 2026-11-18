@@ -1,0 +1,26 @@
+# Go
+/bin/
+*.exe
+*.test
+*.out
+/vendor/
+# Node
+node_modules/
+dist/
+# Local runtime / secrets
+*.sqlite
+*.db
+.env
+*.pem
+*.key
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+/control-plane
+/gateway-agent
+/aigw
+/aigw-sign
+*.key
+*.pub
+/landlock-check

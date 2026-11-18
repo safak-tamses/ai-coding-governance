@@ -1,0 +1,25 @@
+{
+  "apiVersion": "aigateway.io/v1",
+  "kind": "Policy",
+  "scope_level": 0,
+  "metadata": {
+    "id": "enterprise-baseline-security",
+    "version": "1.0.0",
+    "owner": "security-engineering",
+    "description": "Organization-wide security baseline (compiled). Critical deny rules cannot be overridden by lower scope (§9.6)."
+  },
+  "spec": {
+    "scope": { "languages": ["*"] },
+    "enforcement": "block",
+    "rules": [
+      {
+        "id": "no-hardcoded-secrets",
+        "trigger": "before_tool_execution",
+        "operation": "workspace.apply_patch",
+        "severity": "CRITICAL",
+        "validator": { "type": "security", "rule": "secret-scan" },
+        "action": { "decision": "DENY", "feedback": "A hardcoded secret/credential was detected. Use the approved secret manager." }
+      }
+    ]
+  }
+}

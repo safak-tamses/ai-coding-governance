@@ -1,0 +1,38 @@
+# Reusable policy gate (master plan §14.5). Call from any repo's CI with:
+#   jobs:
+#     gate:
+#       uses: ai-coding-governance/aigw/.github/workflows/policy-gate.yml@main
+#       with: { base: ${{ github.event.pull_request.base.sha }} }
+name: policy-gate
+on:
+  workflow_call:
+    inputs:
+      base:
+        description: "git base ref to diff against (PR base sha)"
+        required: false
+        type: string
+      policies:
+        description: "compiled policies directory"
+        required: false
+        default: policy-packs/compiled
+        type: string
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: Build aigw
+        run: go build -o /usr/local/bin/aigw ./apps/aigw-cli
+      - name: Run policy gate
+        run: |
+          BASE="${{ inputs.base }}"
+          if [ -n "$BASE" ]; then
+            aigw ci --policies "${{ inputs.policies }}" --base "$BASE"
+          else
+            # Fallback: gate the files changed in the push.
+            aigw ci --policies "${{ inputs.policies }}" --base "${{ github.event.before }}"
+          fi

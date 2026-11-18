@@ -1,0 +1,58 @@
+apiVersion: aigateway.io/v1
+kind: Policy
+
+metadata:
+  id: enterprise-baseline-security
+  version: 1.0.0
+  owner: security-engineering
+  description: >
+    Organization-wide security baseline. These critical deny rules sit at the
+    Organization scope and cannot be overridden by a lower-scope allow
+    (master plan §9.6).
+
+spec:
+  scope:
+    languages: ["*"]
+
+  # Rolled out in OBSERVE first, then promoted to BLOCK after simulation (§9.7).
+  enforcement: block
+
+  rules:
+    - id: no-hardcoded-secrets
+      trigger: before_tool_execution
+      operation: workspace.apply_patch
+      severity: critical
+      validator:
+        type: security
+        rule: secret-scan
+      action:
+        decision: DENY
+        feedback: >
+          A hardcoded secret/credential was detected. Use the approved secret
+          manager instead of committing secrets to source.
+
+    - id: block-unapproved-egress-config
+      trigger: before_tool_execution
+      operation: workspace.apply_patch
+      severity: high
+      validator:
+        type: architecture
+        rule: no-unapproved-network-egress
+      action:
+        decision: APPROVAL_REQUIRED
+        feedback: >
+          This change introduces a network egress endpoint that is not on the
+          approved allowlist and requires review.
+
+    - id: protected-git-operations
+      trigger: before_tool_execution
+      operation: git.push
+      severity: high
+      validator:
+        type: git_policy
+        rule: no-force-push-protected-branch
+      action:
+        decision: APPROVAL_REQUIRED
+        feedback: >
+          Pushing to a protected branch requires approval and must pass CI
+          policy (master plan §8.3, §14.5).
