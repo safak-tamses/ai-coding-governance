@@ -1,0 +1,256 @@
+{
+  "name": "sonar-guard",
+  "displayName": "Sonar Guard for Copilot",
+  "description": "Keeps GitHub Copilot's code free of SonarQube findings: analyzes AI edits with your server's Quality Profile, applies Sonar quick fixes (0 tokens) and, optionally, fixes what's left once with a local LLM or the Copilot model.",
+  "version": "1.0.0",
+  "publisher": "sonar-guard",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Linters",
+    "AI",
+    "Other"
+  ],
+  "keywords": [
+    "sonarqube",
+    "sonarlint",
+    "copilot",
+    "code quality",
+    "static analysis",
+    "ai",
+    "llm",
+    "java",
+    "typescript",
+    "react"
+  ],
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#0B1F3A",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/safak-tamses/ai-coding-governance.git",
+    "directory": "apps/sonar-guard"
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "sonarGuard",
+          "title": "Sonar Guard",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "sonarGuard": [
+        {
+          "type": "webview",
+          "id": "sonarGuard.setup",
+          "name": "Setup & Runs",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "commands": [
+      { "command": "sonarGuard.openPanel", "title": "Sonar Guard: Open Setup", "icon": "$(shield)" },
+      { "command": "sonarGuard.menu", "title": "Sonar Guard: Options" },
+      { "command": "sonarGuard.checkNow", "title": "Sonar Guard: Check & Fix Current File" },
+      { "command": "sonarGuard.toggle", "title": "Sonar Guard: Enable / Disable" },
+      { "command": "sonarGuard.selectFixer", "title": "Sonar Guard: Choose Fixer for Remaining Findings (Off / Local LLM / Copilot)" },
+      { "command": "sonarGuard.testServer", "title": "Sonar Guard: Test SonarQube Connection" },
+      { "command": "sonarGuard.installSonarIde", "title": "Sonar Guard: Install Compatible SonarQube for IDE" },
+      { "command": "sonarGuard.bindProject", "title": "Sonar Guard: Bind SonarQube for IDE to the Project" },
+      { "command": "sonarGuard.setLocalApiKey", "title": "Sonar Guard: Set Local LLM API Key" },
+      { "command": "sonarGuard.testLocalLlm", "title": "Sonar Guard: Test Local LLM Connection" },
+      { "command": "sonarGuard.showLog", "title": "Sonar Guard: Show Log" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "sonarGuard.checkNow", "when": "view == sonarGuard.setup", "group": "navigation@1" },
+        { "command": "sonarGuard.showLog", "when": "view == sonarGuard.setup", "group": "navigation@2" }
+      ]
+    },
+    "configuration": {
+      "title": "Sonar Guard",
+      "properties": {
+        "sonarGuard.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check AI-generated code (Copilot inline / Chat / Agent, or any assistant) with SonarQube for IDE and fix findings automatically."
+        },
+        "sonarGuard.server.url": {
+          "type": "string",
+          "default": "",
+          "description": "SonarQube server URL, e.g. https://sonar.company.com. The token is stored in VS Code secret storage."
+        },
+        "sonarGuard.server.projectKey": {
+          "type": "string",
+          "default": "",
+          "description": "SonarQube project key whose Quality Profile is used."
+        },
+        "sonarGuard.server.allowSelfSignedCert": {
+          "type": "boolean",
+          "default": false,
+          "description": "Accept self-signed / internal-CA TLS certificates from the SonarQube server (connection test only)."
+        },
+        "sonarGuard.trigger": {
+          "type": "string",
+          "enum": ["aiEdit", "save", "both"],
+          "enumDescriptions": [
+            "After an AI edit (accepted suggestion, Agent/Edits change, file written by an agent) once editing goes idle",
+            "When the file is saved",
+            "Both"
+          ],
+          "default": "both",
+          "description": "When Sonar Guard runs."
+        },
+        "sonarGuard.scope": {
+          "type": "string",
+          "enum": ["changedLines", "file"],
+          "default": "changedLines",
+          "description": "Fix only findings on changed lines (cheapest, leaves legacy code alone) or every finding in the file."
+        },
+        "sonarGuard.autoQuickFix": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply SonarQube's own quick fixes automatically (deterministic, 0 tokens)."
+        },
+        "sonarGuard.fixer": {
+          "type": "string",
+          "enum": ["off", "local", "copilot"],
+          "enumDescriptions": [
+            "Do not call any model; remaining findings are only reported",
+            "Fix remaining findings with your local OpenAI-compatible LLM (e.g. GLM)",
+            "Fix remaining findings with the Copilot language model"
+          ],
+          "default": "off",
+          "description": "Who fixes findings that Sonar quick fixes cannot resolve."
+        },
+        "sonarGuard.maxLlmAttempts": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 2,
+          "description": "Maximum fixer-model rounds per run. 1 = single shot, no feedback loop. A finding is never sent twice."
+        },
+        "sonarGuard.contextLines": {
+          "type": "number",
+          "default": 15,
+          "description": "Lines of surrounding code sent with each finding to the fixer model."
+        },
+        "sonarGuard.fullFileMaxLines": {
+          "type": "number",
+          "default": 120,
+          "description": "Files up to this many lines are sent whole (better fixes for e.g. 'extract constant'); larger files send only excerpts."
+        },
+        "sonarGuard.maxRegionsPerFile": {
+          "type": "number",
+          "default": 3,
+          "description": "Upper bound on fixer-model calls per file per run."
+        },
+        "sonarGuard.waitForAnalysisMs": {
+          "type": "number",
+          "default": 10000,
+          "description": "How long to wait for SonarQube for IDE to finish analysis."
+        },
+        "sonarGuard.languages": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["java", "typescript", "typescriptreact", "javascript", "javascriptreact"],
+          "description": "VS Code language ids Sonar Guard handles."
+        },
+        "sonarGuard.localLlm.baseUrl": {
+          "type": "string",
+          "default": "http://localhost:8000/v1",
+          "description": "OpenAI-compatible base URL of your local LLM (vLLM, Ollama /v1, LM Studio, TGI, an internal gateway…)."
+        },
+        "sonarGuard.localLlm.model": {
+          "type": "string",
+          "default": "glm-5.3",
+          "description": "Model name sent to the local LLM endpoint."
+        },
+        "sonarGuard.localLlm.authHeader": {
+          "type": "string",
+          "enum": ["bearer", "api-key", "x-api-key", "none"],
+          "enumDescriptions": [
+            "Authorization: Bearer <key>",
+            "api-key: <key>",
+            "x-api-key: <key>",
+            "No authentication header"
+          ],
+          "default": "bearer",
+          "description": "How the local LLM API key is sent."
+        },
+        "sonarGuard.localLlm.allowSelfSignedCert": {
+          "type": "boolean",
+          "default": false,
+          "description": "Accept self-signed / internal-CA TLS certificates from the local LLM endpoint."
+        },
+        "sonarGuard.localLlm.extraBody": {
+          "type": "object",
+          "default": {},
+          "description": "Extra JSON merged into the chat/completions request, e.g. {\"chat_template_kwargs\": {\"enable_thinking\": false}} to turn off GLM thinking on vLLM."
+        },
+        "sonarGuard.localLlm.timeoutMs": {
+          "type": "number",
+          "default": 60000,
+          "description": "Timeout for one local LLM call."
+        },
+        "sonarGuard.copilot.modelFamily": {
+          "type": "string",
+          "default": "",
+          "description": "Copilot model family to use for fixes (e.g. gpt-4.1). Empty = first available."
+        }
+      }
+    },
+    "walkthroughs": [
+      {
+        "id": "sonarGuard.start",
+        "title": "Get started with Sonar Guard",
+        "description": "Make Copilot's code pass your SonarQube rules in three steps.",
+        "steps": [
+          {
+            "id": "server",
+            "title": "Connect your SonarQube project",
+            "description": "Enter the server URL, project key and a User Token, then test the connection.\n[Open Sonar Guard](command:sonarGuard.openPanel)",
+            "media": { "image": "media/hero.jpg", "altText": "AI-written code flowing through a shield that turns a warning into a check mark." }
+          },
+          {
+            "id": "ide",
+            "title": "Set up SonarQube for IDE",
+            "description": "Sonar Guard uses SonarQube for IDE as its analysis engine. Install the version that matches your server and bind the project.\n[Install compatible version](command:sonarGuard.installSonarIde)\n[Bind project](command:sonarGuard.bindProject)",
+            "media": { "image": "media/hero.jpg", "altText": "Sonar Guard banner." }
+          },
+          {
+            "id": "fixer",
+            "title": "Choose who fixes what quick fixes can't",
+            "description": "Off (0 tokens), your local LLM, or the Copilot model — always single shot.\n[Choose fixer](command:sonarGuard.selectFixer)",
+            "media": { "image": "media/hero.jpg", "altText": "Sonar Guard banner." }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "node esbuild.js --production",
+    "watch": "node esbuild.js --watch",
+    "compile": "tsc -p ./ --noEmit",
+    "package": "npm run build && vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "20.14.0",
+    "@types/vscode": "1.90.0",
+    "esbuild": "0.23.1",
+    "typescript": "5.6.3"
+  }
+}
