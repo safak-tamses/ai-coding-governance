@@ -3,6 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as http from "http";
 import * as https from "https";
+import * as cp from "child_process";
 
 /**
  * Sonar Guard — keeps AI-generated code (Copilot inline, Copilot Chat/Agent,
@@ -75,9 +76,12 @@ export class SonarGuard implements vscode.Disposable {
   private readonly selfSaving = new Set<string>();
   private readonly lastDocChange = new Map<string, number>();
   private readonly lastDiagChange = new Map<string, number>();
+  /** Findings already sent to a fixer model (per file) — never paid for twice. */
+  private readonly attempted = new Map<string, Set<string>>();
   private readonly statusBar: vscode.StatusBarItem;
   private readonly log: vscode.OutputChannel;
   private sonarMissingWarned = false;
+  private analyzeCmd: string | null | undefined;
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.log = vscode.window.createOutputChannel("AIGW Sonar Guard");
@@ -94,13 +98,26 @@ export class SonarGuard implements vscode.Disposable {
           this.lastDiagChange.set(u.toString(), now);
         }
       }),
-      vscode.workspace.onDidCloseTextDocument((d) => this.forget(d.uri.toString())),
+      vscode.workspace.onDidCloseTextDocument((d) => {
+        this.forget(d.uri.toString());
+        this.attempted.delete(d.uri.toString());
+      }),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration("aigw.sonarGuard")) {
           this.renderStatus();
         }
       })
     );
+
+    // Files written outside an editor buffer (Copilot Agent creating a file,
+    // CLI agents like Claude Code / Copilot CLI, codegen): pick them up from disk.
+    const watcher = vscode.workspace.createFileSystemWatcher("**/*.{java,ts,tsx,js,jsx,mjs,cjs}");
+    this.disposables.push(
+      watcher,
+      watcher.onDidCreate((u) => this.onDiskWrite(u, "created")),
+      watcher.onDidChange((u) => this.onDiskWrite(u, "changed"))
+    );
+    this.log.appendLine(`[ready] Sonar Guard ${this.settings().enabled ? "on" : "off"} — fixer=${this.settings().fixer}`);
     this.renderStatus();
   }
 
@@ -257,6 +274,7 @@ export class SonarGuard implements vscode.Disposable {
     this.lastDocChange.set(key, Date.now());
     const ranges = this.changed.get(key) ?? [];
     let aiLike = false;
+    let inserted = 0;
     // Process bottom-up so earlier changes don't shift later coordinates.
     const changes = [...e.contentChanges].sort((a, b) => b.range.start.compareTo(a.range.start));
     for (const ch of changes) {
@@ -273,32 +291,81 @@ export class SonarGuard implements vscode.Disposable {
         }
       }
       ranges.push({ start, end: start + newLines });
-      if (newLines >= 2 || ch.text.length >= AI_EDIT_MIN_CHARS) {
+      inserted += ch.text.length;
+      if (isMachineInsertion(ch.text)) {
         aiLike = true;
       }
+    }
+    // Copilot Agent/Edits apply a diff as several small changes in one event.
+    if (e.contentChanges.length > 1 && inserted >= AI_EDIT_MIN_CHARS) {
+      aiLike = true;
     }
     this.changed.set(key, mergeRanges(ranges));
 
     const s = this.settings();
     if (aiLike && (s.trigger === "aiEdit" || s.trigger === "both") && !this.busy.has(key)) {
+      if (!this.timers.has(key)) {
+        this.log.appendLine(`[trigger] ${vscode.workspace.asRelativePath(e.document.uri)}: AI-like edit detected`);
+      }
       this.schedule(e.document, "ai-edit", 1500);
     }
   }
 
-  private onSave(doc: vscode.TextDocument) {
+  private async onSave(doc: vscode.TextDocument) {
     const key = doc.uri.toString();
     if (this.selfSaving.has(key)) {
       this.selfSaving.delete(key);
       return;
     }
     const s = this.settings();
-    if (!this.applies(doc) || !(s.trigger === "save" || s.trigger === "both")) {
+    if (!this.applies(doc) || !(s.trigger === "save" || s.trigger === "both") || this.busy.has(key)) {
       return;
     }
     if (s.scope === "changedLines" && !this.changed.get(key)?.length) {
+      // No edits seen in this session (e.g. Copilot applied them before we
+      // tracked, or "Keep" saved them): fall back to what git says changed.
+      const ranges = await gitChangedLines(doc);
+      if (!ranges?.length) {
+        return;
+      }
+      this.changed.set(key, ranges);
+    }
+    this.log.appendLine(`[trigger] ${vscode.workspace.asRelativePath(doc.uri)}: saved`);
+    this.schedule(doc, "save", 300);
+  }
+
+  /** A file changed on disk while not open in an editor buffer. */
+  private async onDiskWrite(uri: vscode.Uri, kind: "created" | "changed") {
+    const key = uri.toString();
+    if (
+      /[\\/](node_modules|dist|build|out|target|\.git|\.aigw)[\\/]/.test(uri.fsPath) ||
+      this.busy.has(key) ||
+      this.selfSaving.has(key) ||
+      vscode.workspace.textDocuments.some((d) => d.uri.toString() === key) // open docs → onChange/onSave
+    ) {
       return;
     }
-    this.schedule(doc, "save", 300);
+    const s = this.settings();
+    if (!s.enabled || !(s.trigger === "aiEdit" || s.trigger === "both")) {
+      return;
+    }
+    let doc: vscode.TextDocument;
+    try {
+      doc = await vscode.workspace.openTextDocument(uri);
+    } catch {
+      return;
+    }
+    if (!this.applies(doc)) {
+      return;
+    }
+    const ranges = await gitChangedLines(doc);
+    if (ranges && !ranges.length) {
+      return; // file matches HEAD
+    }
+    this.changed.set(key, ranges ?? [{ start: 0, end: doc.lineCount - 1 }]);
+    this.lastDocChange.set(key, Date.now());
+    this.log.appendLine(`[trigger] ${vscode.workspace.asRelativePath(uri)}: ${kind} on disk`);
+    this.schedule(doc, `disk-${kind}`, 1500);
   }
 
   private schedule(doc: vscode.TextDocument, trigger: string, delay: number) {
@@ -371,7 +438,7 @@ export class SonarGuard implements vscode.Disposable {
       const inScope = (d: vscode.Diagnostic) =>
         wholeFile || s.scope === "file" || intersects(d.range, this.changed.get(key) ?? []);
 
-      await this.waitForAnalysis(doc.uri, s.waitForAnalysisMs);
+      await this.analyze(doc, s, false);
       let issues = sonarDiagnostics(doc.uri).filter(inScope);
       report.found = issues.length;
 
@@ -379,7 +446,7 @@ export class SonarGuard implements vscode.Disposable {
       if (issues.length && s.autoQuickFix) {
         const applied = await this.applyQuickFixes(doc, issues);
         if (applied > 0) {
-          await this.waitForAnalysis(doc.uri, s.waitForAnalysisMs, true);
+          await this.analyze(doc, s, true);
           issues = sonarDiagnostics(doc.uri).filter(inScope);
           report.autoFixed = Math.max(0, report.found - issues.length);
         }
@@ -393,14 +460,14 @@ export class SonarGuard implements vscode.Disposable {
         if (!r.changed) {
           break;
         }
-        await this.waitForAnalysis(doc.uri, s.waitForAnalysisMs, true);
+        await this.analyze(doc, s, true);
         issues = sonarDiagnostics(doc.uri).filter(inScope);
       }
 
       report.remaining = issues.length;
       report.remainingRules = [...new Set(issues.map(ruleKey))];
 
-      if (trigger === "save" && doc.isDirty && (report.autoFixed > 0 || report.llmCalls > 0)) {
+      if ((trigger === "save" || trigger.startsWith("disk-")) && doc.isDirty && (report.autoFixed > 0 || report.llmCalls > 0)) {
         this.selfSaving.add(key);
         await doc.save();
       }
@@ -460,32 +527,74 @@ export class SonarGuard implements vscode.Disposable {
     }
   }
 
-  /** Waits until SonarQube for IDE has (re)published diagnostics newer than the last edit. */
-  private waitForAnalysis(uri: vscode.Uri, timeoutMs: number, forceFresh = false): Promise<void> {
+  /**
+   * Makes sure SonarQube for IDE has analyzed the current content: waits for
+   * its automatic analysis, and if that does not arrive in a few seconds,
+   * runs its "Analyze current file" command (active editor only) and waits again.
+   */
+  private async analyze(doc: vscode.TextDocument, s: GuardSettings, afterOwnEdit: boolean): Promise<void> {
+    const natural = Math.min(4000, s.waitForAnalysisMs);
+    if (await this.waitForAnalysis(doc.uri, natural, afterOwnEdit)) {
+      return;
+    }
+    const cmd = await this.findAnalyzeCommand();
+    const active = vscode.window.activeTextEditor?.document.uri.toString() === doc.uri.toString();
+    if (!cmd || !active) {
+      this.log.appendLine(
+        `[wait] no fresh Sonar analysis for ${vscode.workspace.asRelativePath(doc.uri)} after ${natural} ms` +
+          (cmd ? " (file not in the active editor, cannot force)" : " (analyze command not found)")
+      );
+      return;
+    }
+    const waiting = this.waitForAnalysis(doc.uri, s.waitForAnalysisMs, true);
+    try {
+      await vscode.commands.executeCommand(cmd);
+    } catch (e: any) {
+      this.log.appendLine(`[wait] ${cmd} failed: ${e?.message ?? e}`);
+    }
+    if (!(await waiting)) {
+      this.log.appendLine(`[wait] Sonar did not publish results within ${s.waitForAnalysisMs} ms`);
+    }
+  }
+
+  private async findAnalyzeCommand(): Promise<string | null> {
+    if (this.analyzeCmd !== undefined) {
+      return this.analyzeCmd;
+    }
+    const all = await vscode.commands.getCommands(true);
+    this.analyzeCmd =
+      all.find((c) => /^sonarlint\./i.test(c) && /analy[sz]e/i.test(c) && /(open|current)/i.test(c) && /file/i.test(c)) ??
+      null;
+    this.log.appendLine(`[init] Sonar analyze command: ${this.analyzeCmd ?? "not found"}`);
+    return this.analyzeCmd;
+  }
+
+  /** Resolves true when SonarQube for IDE (re)published diagnostics for the file, false on timeout. */
+  private waitForAnalysis(uri: vscode.Uri, timeoutMs: number, forceFresh = false): Promise<boolean> {
     const key = uri.toString();
     const since = forceFresh ? Date.now() : this.lastDocChange.get(key) ?? 0;
     // Fresh diagnostics already published after the last edit (or no edit seen
     // since activation, e.g. a manual check) → just let them settle.
     if (!forceFresh && (since === 0 || (this.lastDiagChange.get(key) ?? 0) > since)) {
-      return delay(SETTLE_MS);
+      return delay(SETTLE_MS).then(() => true);
     }
     return new Promise((resolve) => {
       let done = false;
-      const finish = () => {
+      const finish = (fresh: boolean) => {
         if (done) {
           return;
         }
         done = true;
         sub.dispose();
         clearTimeout(timer);
-        setTimeout(resolve, SETTLE_MS);
+        setTimeout(() => resolve(fresh), SETTLE_MS);
       };
       const sub = vscode.languages.onDidChangeDiagnostics((e) => {
         if (e.uris.some((u) => u.toString() === key)) {
-          finish();
+          finish(true);
         }
       });
-      const timer = setTimeout(finish, timeoutMs);
+      const timer = setTimeout(() => finish(false), timeoutMs);
     });
   }
 
@@ -542,6 +651,22 @@ export class SonarGuard implements vscode.Disposable {
     issues: vscode.Diagnostic[],
     s: GuardSettings
   ): Promise<{ changed: boolean; calls: number; promptChars: number }> {
+    // Never pay twice for the same finding (same rule on the same line text).
+    const key = doc.uri.toString();
+    const seen = this.attempted.get(key) ?? new Set<string>();
+    const fresh = issues.filter((d) => !seen.has(issueFingerprint(doc, d)));
+    if (!fresh.length) {
+      this.log.appendLine(`[skip] ${issues.length} finding(s) already sent to the fixer once; not retrying.`);
+      return { changed: false, calls: 0, promptChars: 0 };
+    }
+    for (const d of fresh) {
+      seen.add(issueFingerprint(doc, d));
+    }
+    if (seen.size > 500) {
+      seen.clear();
+    }
+    this.attempted.set(key, seen);
+    issues = fresh;
     const version = doc.version;
     const regions =
       doc.lineCount <= s.fullFileMaxLines
@@ -718,6 +843,56 @@ function plausibleReplacement(original: string, code: string): boolean {
   const o = original.split("\n").length;
   const n = code.split("\n").length;
   return !(o >= 10 && n < o * 0.5);
+}
+
+/**
+ * True when a single change could not have come from keystrokes: a long
+ * insertion, or inserted text containing a line break plus real content
+ * (pressing Enter only adds whitespace).
+ */
+function isMachineInsertion(text: string): boolean {
+  if (text.length >= AI_EDIT_MIN_CHARS) {
+    return true;
+  }
+  return text.includes("\n") && /\S/.test(text) && text.trim().length >= 8;
+}
+
+function issueFingerprint(doc: vscode.TextDocument, d: vscode.Diagnostic): string {
+  const line = d.range.start.line < doc.lineCount ? doc.lineAt(d.range.start.line).text.trim() : "";
+  return `${ruleKey(d)}|${line}`;
+}
+
+/**
+ * Lines changed vs git HEAD (staged + unstaged). Untracked file → whole file.
+ * Returns undefined when git is unavailable or the folder is not a repository.
+ */
+function gitChangedLines(doc: vscode.TextDocument): Promise<LineRange[] | undefined> {
+  const file = doc.uri.fsPath;
+  const cwd = vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath ?? path.dirname(file);
+  const run = (args: string[]) =>
+    new Promise<{ code: number; out: string }>((resolve) => {
+      cp.execFile("git", args, { cwd, maxBuffer: 8 * 1024 * 1024, timeout: 5000 }, (err, stdout) => {
+        resolve({ code: err ? (typeof (err as any).code === "number" ? (err as any).code : 1) : 0, out: String(stdout ?? "") });
+      });
+    });
+  return (async () => {
+    const tracked = await run(["ls-files", "--error-unmatch", "--", file]);
+    if (tracked.code !== 0) {
+      const inRepo = await run(["rev-parse", "--is-inside-work-tree"]);
+      return inRepo.code === 0 ? [{ start: 0, end: Math.max(0, doc.lineCount - 1) }] : undefined;
+    }
+    const diff = await run(["diff", "--no-color", "--no-ext-diff", "-U0", "HEAD", "--", file]);
+    if (diff.code !== 0) {
+      return undefined;
+    }
+    const ranges: LineRange[] = [];
+    for (const m of diff.out.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
+      const start = Math.max(0, Number(m[1]) - 1);
+      const count = m[2] === undefined ? 1 : Number(m[2]);
+      ranges.push({ start, end: start + Math.max(0, count - 1) });
+    }
+    return mergeRanges(ranges);
+  })();
 }
 
 function isSonar(d: vscode.Diagnostic): boolean {

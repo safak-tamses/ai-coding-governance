@@ -2,7 +2,7 @@
   "name": "aigw-vscode",
   "displayName": "AIGW — AI Coding Governance",
   "description": "Govern every AI coding agent (Claude Code, Copilot, Cursor, Gemini, Cline…) from inside VS Code: live policy enforcement, sandboxing, and an audit trail of every ALLOW / DENY decision.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publisher": "aigw",
   "private": true,
   "license": "Apache-2.0",

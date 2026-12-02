@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.2
+
+- Sonar Guard now reliably triggers on Copilot edits:
+  - Detects small machine insertions. A single inserted line with code, such as an import added by Copilot Agent, triggers a check. A multi-part diff applied in one event also triggers. Plain typing and pressing Enter still don't.
+  - On save, when no edits were tracked (for example, Copilot "Keep"), the changed lines are taken from `git diff HEAD`. An untracked file is checked as a whole.
+  - Files written on disk outside an editor buffer are picked up: new files from Copilot Agent, CLI agents, and codegen.
+  - If SonarQube for IDE has not analyzed within ~4 s, Sonar Guard runs its "Analyze current file" command and waits again.
+- Token safety: a finding already sent to the fixer model is never sent again (same rule on the same line).
+- The output channel logs each trigger and wait step for easier diagnosis.
+
 ## 0.2.1
 
 - Sonar Guard → Local LLM:
