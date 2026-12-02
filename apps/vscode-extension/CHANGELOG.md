@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- **Sonar Guard**: keeps AI-generated code (Copilot inline / Chat / Agent, any assistant) free of SonarQube findings.
+  - Analysis by SonarQube for IDE in Connected Mode (your server's Quality Profile). Rules are never sent to a model.
+  - Sonar's own quick fixes are applied automatically in one batch (0 tokens).
+  - Optional, toggleable fixer for remaining findings: **Off**, **Local LLM** (any OpenAI-compatible endpoint, e.g. GLM) or **Copilot model**. The fixer runs single-shot: no feedback loop, only the findings plus a code excerpt are sent.
+  - Only changed lines are checked by default. Each run is audited to `.aigw/sonar-guard.jsonl`.
+  - Status-bar menu, commands, a Control Panel section, and a one-click "Bind SonarQube for IDE" action.
+
 ## 0.1.0
 
 - Initial release.

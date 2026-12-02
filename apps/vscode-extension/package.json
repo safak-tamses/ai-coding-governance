@@ -2,7 +2,7 @@
   "name": "aigw-vscode",
   "displayName": "AIGW — AI Coding Governance",
   "description": "Govern every AI coding agent (Claude Code, Copilot, Cursor, Gemini, Cline…) from inside VS Code: live policy enforcement, sandboxing, and an audit trail of every ALLOW / DENY decision.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "aigw",
   "private": true,
   "license": "Apache-2.0",
@@ -198,7 +198,11 @@
         },
         "aigw.sonarGuard.trigger": {
           "type": "string",
-          "enum": ["aiEdit", "save", "both"],
+          "enum": [
+            "aiEdit",
+            "save",
+            "both"
+          ],
           "enumDescriptions": [
             "After a large insertion (accepted Copilot suggestion, agent edit, paste) once editing goes idle",
             "When the file is saved",
@@ -209,7 +213,10 @@
         },
         "aigw.sonarGuard.scope": {
           "type": "string",
-          "enum": ["changedLines", "file"],
+          "enum": [
+            "changedLines",
+            "file"
+          ],
           "default": "changedLines",
           "description": "Fix only findings on changed lines (cheapest, leaves legacy code alone) or every finding in the file."
         },
@@ -220,7 +227,11 @@
         },
         "aigw.sonarGuard.fixer": {
           "type": "string",
-          "enum": ["off", "local", "copilot"],
+          "enum": [
+            "off",
+            "local",
+            "copilot"
+          ],
           "enumDescriptions": [
             "Do not call any model; remaining findings are only reported",
             "Fix remaining findings with your local OpenAI-compatible LLM (e.g. GLM 5.3)",
@@ -258,8 +269,16 @@
         },
         "aigw.sonarGuard.languages": {
           "type": "array",
-          "items": { "type": "string" },
-          "default": ["java", "typescript", "typescriptreact", "javascript", "javascriptreact"],
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "java",
+            "typescript",
+            "typescriptreact",
+            "javascript",
+            "javascriptreact"
+          ],
           "description": "VS Code language ids Sonar Guard handles."
         },
         "aigw.sonarGuard.localLlm.baseUrl": {
