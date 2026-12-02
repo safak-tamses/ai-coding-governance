@@ -5,6 +5,9 @@ import * as https from "https";
 import * as http from "http";
 import { GatewayController } from "./gateway";
 import { AGENT_CATALOG } from "./views";
+import { LOCAL_KEY_SECRET, normalizeBaseUrl, testLocalLlm, AuthHeader } from "./sonarGuard";
+
+const AUTH_HEADERS: AuthHeader[] = ["bearer", "api-key", "x-api-key", "none"];
 
 interface PolicySummary {
   file: string;
@@ -112,6 +115,10 @@ export class Dashboard {
         break;
       case "guard:key":
         await vscode.commands.executeCommand("aigw.sonarGuard.setLocalApiKey");
+        await this.sendGuard();
+        break;
+      case "guard:test":
+        await this.testGuardLlm(msg.guard);
         break;
     }
   }
@@ -249,8 +256,9 @@ export class Dashboard {
     this.sendGuard();
   }
 
-  private sendGuard() {
+  private async sendGuard() {
     const c = vscode.workspace.getConfiguration("aigw.sonarGuard");
+    const hasKey = !!(await this.context.secrets.get(LOCAL_KEY_SECRET));
     this.post({
       type: "guard",
       guard: {
@@ -260,29 +268,66 @@ export class Dashboard {
         maxLlmAttempts: c.get("maxLlmAttempts", 1),
         baseUrl: c.get("localLlm.baseUrl", "http://localhost:8000/v1"),
         model: c.get("localLlm.model", "glm-5.3"),
+        authHeader: c.get("localLlm.authHeader", "bearer"),
+        allowSelfSigned: c.get("localLlm.allowSelfSignedCert", false),
+        hasKey,
         copilotFamily: c.get("copilot.modelFamily", ""),
         sonarInstalled: !!vscode.extensions.getExtension("SonarSource.sonarlint-vscode"),
       },
     });
   }
 
+  /** Stores the API key typed in the form (empty field = keep the stored key). */
+  private async storeKeyFromForm(g: any) {
+    if (g?.clearKey) {
+      await this.context.secrets.delete(LOCAL_KEY_SECRET);
+      return;
+    }
+    const key = String(g?.apiKey ?? "").trim();
+    if (key) {
+      await this.context.secrets.store(LOCAL_KEY_SECRET, key);
+    }
+  }
+
   private async saveGuard(g: any) {
     const c = vscode.workspace.getConfiguration("aigw.sonarGuard");
     const target = this.root() ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
     const fixer = ["off", "local", "copilot"].includes(g?.fixer) ? g.fixer : "off";
+    const authHeader = AUTH_HEADERS.includes(g?.authHeader) ? g.authHeader : "bearer";
     try {
       await c.update("enabled", !!g?.enabled, target);
       await c.update("fixer", fixer, target);
       await c.update("scope", g?.scope === "file" ? "file" : "changedLines", target);
       await c.update("maxLlmAttempts", Math.max(0, Math.min(2, Number(g?.maxLlmAttempts) || 0)), target);
-      await c.update("localLlm.baseUrl", String(g?.baseUrl ?? "").trim(), target);
+      await c.update("localLlm.baseUrl", normalizeBaseUrl(g?.baseUrl), target);
       await c.update("localLlm.model", String(g?.model ?? "").trim(), target);
+      await c.update("localLlm.authHeader", authHeader, target);
+      await c.update("localLlm.allowSelfSignedCert", !!g?.allowSelfSigned, target);
       await c.update("copilot.modelFamily", String(g?.copilotFamily ?? "").trim(), target);
+      await this.storeKeyFromForm(g);
       vscode.window.showInformationMessage("AIGW: Sonar Guard settings saved.");
-      this.sendGuard();
+      await this.sendGuard();
     } catch (e: any) {
       vscode.window.showErrorMessage(`AIGW: could not save Sonar Guard settings — ${e.message}`);
     }
+  }
+
+  /** Tests the values currently in the form (key: typed one, else the stored one). */
+  private async testGuardLlm(g: any) {
+    this.post({ type: "guard:test", pending: true, text: "Connecting to the local LLM…" });
+    const typed = String(g?.apiKey ?? "").trim();
+    const apiKey = typed || (await this.context.secrets.get(LOCAL_KEY_SECRET)) || "";
+    const c = vscode.workspace.getConfiguration("aigw.sonarGuard");
+    const r = await testLocalLlm({
+      baseUrl: normalizeBaseUrl(g?.baseUrl),
+      model: String(g?.model ?? "").trim(),
+      apiKey,
+      authHeader: AUTH_HEADERS.includes(g?.authHeader) ? g.authHeader : "bearer",
+      allowSelfSigned: !!g?.allowSelfSigned,
+      extraBody: c.get("localLlm.extraBody", {}),
+    });
+    const keyNote = apiKey ? "" : " (no API key was sent)";
+    this.post({ type: "guard:test", ok: r.ok, text: r.text + (r.ok ? "" : keyNote) });
   }
 
   private async saveIntegrations(cfg: any) {
@@ -519,7 +564,24 @@ export class Dashboard {
             <div><label>Local LLM base URL (OpenAI-compatible)</label><input id="g_url" placeholder="http://llm.mycompany:8000/v1" /></div>
             <div><label>Model</label><input id="g_model" placeholder="glm-5.3" /></div>
           </div>
-          <div class="toolbar" style="margin-top:10px"><button id="g_key" class="sec">Set local LLM API key…</button></div>
+          <div class="two">
+            <div><label>API key <span id="g_keystate" class="mini"></span></label>
+              <input id="g_apikey" type="password" autocomplete="off" placeholder="paste key (stored in VS Code secret storage)" /></div>
+            <div><label>Auth header</label>
+              <select id="g_auth">
+                <option value="bearer">Authorization: Bearer &lt;key&gt;</option>
+                <option value="api-key">api-key: &lt;key&gt;</option>
+                <option value="x-api-key">x-api-key: &lt;key&gt;</option>
+                <option value="none">No auth</option>
+              </select></div>
+          </div>
+          <label><input id="g_selfsigned" type="checkbox" style="width:auto;margin-right:6px" />Allow self-signed / internal-CA TLS certificate</label>
+          <div class="toolbar" style="margin-top:10px">
+            <button id="g_test" class="sec">Test connection</button>
+            <button id="g_clearkey" class="sec">Clear stored key</button>
+          </div>
+          <div class="status" id="g_teststatus"></div>
+          <p class="note">Leave the key field empty to keep the stored key. The key is never written to settings or <code>.aigw/</code>.</p>
         </div>
         <div id="g_copilot">
           <label>Copilot model family (optional)</label><input id="g_family" placeholder="empty = first available, e.g. gpt-4.1" />
@@ -598,7 +660,10 @@ export class Dashboard {
     else if(m.type==="guard"){ const g=m.guard;
       $("g_enabled").value=String(g.enabled); $("g_scope").value=g.scope; $("g_fixer").value=g.fixer; $("g_max").value=String(g.maxLlmAttempts);
       $("g_url").value=g.baseUrl; $("g_model").value=g.model; $("g_family").value=g.copilotFamily; fixerVis();
+      $("g_auth").value=g.authHeader; $("g_selfsigned").checked=!!g.allowSelfSigned; $("g_apikey").value="";
+      $("g_keystate").innerHTML=g.hasKey?'<span class="ok badge">key stored</span>':'<span class="bad badge">no key stored</span>';
       $("g_sonar").innerHTML=g.sonarInstalled?'<span class="ok badge">SonarQube for IDE installed</span>':'<span class="bad badge">SonarQube for IDE not installed — required for analysis</span>'; }
+    else if(m.type==="guard:test"){ $("g_teststatus").innerHTML='<span class="'+(m.pending?"":(m.ok?"ok badge":"bad badge"))+'">'+esc(m.text)+'</span>'; }
     else if(m.type==="sonar:result"){ const el=$("s_status"); el.innerHTML='<span class="'+(m.pending?"":(m.ok?"ok badge":"bad badge"))+'">'+m.text+'</span>'; }
   });
 
@@ -615,10 +680,15 @@ export class Dashboard {
   function fixerVis(){ const f=$("g_fixer").value; $("g_local").style.display=f==="local"?"block":"none"; $("g_copilot").style.display=f==="copilot"?"block":"none"; }
   $("g_fixer").onchange=fixerVis;
   $("g_bind").onclick=()=>vscode.postMessage({type:"guard:bind"});
-  $("g_key").onclick=()=>vscode.postMessage({type:"guard:key"});
-  $("g_save").onclick=()=>vscode.postMessage({type:"guard:save",guard:{
+  function esc(s){ return String(s).replace(/[&<>"']/g,(ch)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch])); }
+  function guardForm(extra){ return Object.assign({
     enabled:$("g_enabled").value==="true", scope:$("g_scope").value, fixer:$("g_fixer").value,
-    maxLlmAttempts:Number($("g_max").value), baseUrl:$("g_url").value, model:$("g_model").value, copilotFamily:$("g_family").value }});
+    maxLlmAttempts:Number($("g_max").value), baseUrl:$("g_url").value, model:$("g_model").value,
+    apiKey:$("g_apikey").value, authHeader:$("g_auth").value, allowSelfSigned:$("g_selfsigned").checked,
+    copilotFamily:$("g_family").value }, extra||{}); }
+  $("g_test").onclick=()=>vscode.postMessage({type:"guard:test",guard:guardForm()});
+  $("g_clearkey").onclick=()=>vscode.postMessage({type:"guard:save",guard:guardForm({apiKey:"",clearKey:true})});
+  $("g_save").onclick=()=>vscode.postMessage({type:"guard:save",guard:guardForm()});
 
   vscode.postMessage({type:"ready"});
 </script>

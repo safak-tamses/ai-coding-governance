@@ -42,6 +42,7 @@ export function activate(context: vscode.ExtensionContext) {
     ),
     vscode.commands.registerCommand("aigw.sonarGuard.selectFixer", () => guard.pickFixer()),
     vscode.commands.registerCommand("aigw.sonarGuard.setLocalApiKey", () => guard.setLocalApiKey()),
+    vscode.commands.registerCommand("aigw.sonarGuard.testLocalLlm", () => guard.testLocalConnection()),
     vscode.commands.registerCommand("aigw.sonarGuard.bindSonarLint", () => bindSonarLint())
   );
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1
+
+- Sonar Guard → Local LLM:
+  - **API key field** in the Control Panel form, stored in VS Code secret storage. A badge shows whether a key is stored, and there is a "Clear stored key" button.
+  - **Test connection** checks `/models` (the model is served), then makes a tiny chat completion. Failures come back as actionable messages: wrong key or header, 404 (the base URL needs `/v1`), unknown model, connection refused, DNS, untrusted TLS.
+  - Auth header choice: `Authorization: Bearer`, `api-key`, `x-api-key`, or none.
+  - Option to allow self-signed / internal-CA TLS certificates.
+  - A pasted `…/chat/completions` URL is normalized to the base URL.
+  - New command: `AIGW: Sonar Guard — Test Local LLM Connection`.
+
 ## 0.2.0
 
 - **Sonar Guard**: keeps AI-generated code (Copilot inline / Chat / Agent, any assistant) free of SonarQube findings.

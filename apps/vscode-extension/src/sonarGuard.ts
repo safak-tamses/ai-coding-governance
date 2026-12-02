@@ -1,6 +1,8 @@
 import * as vscode from "vscode";
 import * as fs from "fs";
 import * as path from "path";
+import * as http from "http";
+import * as https from "https";
 
 /**
  * Sonar Guard — keeps AI-generated code (Copilot inline, Copilot Chat/Agent,
@@ -21,7 +23,7 @@ import * as path from "path";
 export type FixerMode = "off" | "local" | "copilot";
 
 const SONAR_EXT_ID = "SonarSource.sonarlint-vscode";
-const LOCAL_KEY_SECRET = "aigw.sonarGuard.localLlm.apiKey";
+export const LOCAL_KEY_SECRET = "aigw.sonarGuard.localLlm.apiKey";
 const NON_FIX_TITLE = /deactivate|show issue|details|description|mark .*resolved|resolve issue|learn more|open rule|exclude/i;
 const AI_EDIT_MIN_CHARS = 60;
 const SETTLE_MS = 400;
@@ -47,6 +49,8 @@ interface GuardSettings {
   localModel: string;
   localExtraBody: Record<string, unknown>;
   localTimeoutMs: number;
+  localAuthHeader: AuthHeader;
+  localAllowSelfSigned: boolean;
   copilotFamily: string;
 }
 
@@ -116,10 +120,12 @@ export class SonarGuard implements vscode.Disposable {
       maxRegionsPerFile: c.get("maxRegionsPerFile", 3),
       waitForAnalysisMs: c.get("waitForAnalysisMs", 10000),
       languages: c.get("languages", ["java", "typescript", "typescriptreact", "javascript", "javascriptreact"]),
-      localBaseUrl: c.get("localLlm.baseUrl", "http://localhost:8000/v1").replace(/\/+$/, ""),
+      localBaseUrl: normalizeBaseUrl(c.get("localLlm.baseUrl", "http://localhost:8000/v1")),
       localModel: c.get("localLlm.model", "glm-5.3"),
       localExtraBody: c.get("localLlm.extraBody", {}),
       localTimeoutMs: c.get("localLlm.timeoutMs", 60000),
+      localAuthHeader: c.get<AuthHeader>("localLlm.authHeader", "bearer"),
+      localAllowSelfSigned: c.get("localLlm.allowSelfSignedCert", false),
       copilotFamily: c.get("copilot.modelFamily", ""),
     };
   }
@@ -148,6 +154,30 @@ export class SonarGuard implements vscode.Disposable {
     vscode.window.showInformationMessage(`AIGW Sonar Guard: local LLM API key ${key ? "saved" : "cleared"}.`);
   }
 
+  /** Tests the saved local LLM settings + stored key; used by the command and status-bar menu. */
+  async testLocalConnection(): Promise<{ ok: boolean; text: string }> {
+    const s = this.settings();
+    const r = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: "AIGW: testing local LLM connection…" },
+      async () =>
+        testLocalLlm({
+          baseUrl: s.localBaseUrl,
+          model: s.localModel,
+          apiKey: (await this.context.secrets.get(LOCAL_KEY_SECRET)) ?? "",
+          authHeader: s.localAuthHeader,
+          allowSelfSigned: s.localAllowSelfSigned,
+          extraBody: s.localExtraBody,
+        })
+    );
+    this.log.appendLine(`[test] local LLM ${r.ok ? "OK" : "FAILED"}: ${r.text}`);
+    if (r.ok) {
+      vscode.window.showInformationMessage(`AIGW Sonar Guard: ${r.text}`);
+    } else {
+      vscode.window.showErrorMessage(`AIGW Sonar Guard: ${r.text}`);
+    }
+    return r;
+  }
+
   // ------------------------------------------------------------- UI helpers
 
   renderStatus(text?: string, tooltip?: string) {
@@ -170,6 +200,7 @@ export class SonarGuard implements vscode.Disposable {
       { id: "fixer", label: "$(tools) Remaining findings fixer…", description: s.fixer },
       { id: "check", label: "$(search) Check current file now" },
       { id: "key", label: "$(key) Set local LLM API key" },
+      { id: "test", label: "$(debug-disconnect) Test local LLM connection" },
       { id: "bind", label: "$(plug) Bind SonarQube for IDE to the AIGW Sonar connection" },
       { id: "log", label: "$(output) Show Sonar Guard log" },
     ];
@@ -186,6 +217,9 @@ export class SonarGuard implements vscode.Disposable {
         break;
       case "key":
         await this.setLocalApiKey();
+        break;
+      case "test":
+        await this.testLocalConnection();
         break;
       case "bind":
         await vscode.commands.executeCommand("aigw.sonarGuard.bindSonarLint");
@@ -549,10 +583,18 @@ export class SonarGuard implements vscode.Disposable {
         }
       }
     } catch (e: any) {
-      this.log.appendLine(`[fixer:${s.fixer}] ${e?.message ?? e}`);
-      if (e instanceof vscode.LanguageModelError || /fetch|ECONNREFUSED|timeout|HTTP/i.test(String(e?.message))) {
-        vscode.window.showWarningMessage(`AIGW Sonar Guard: ${s.fixer} fixer unavailable — ${e?.message ?? e}`);
-      }
+      const why =
+        s.fixer === "local"
+          ? explainLlmError(e, {
+              baseUrl: s.localBaseUrl,
+              model: s.localModel,
+              apiKey: "",
+              authHeader: s.localAuthHeader,
+              allowSelfSigned: s.localAllowSelfSigned,
+            })
+          : e?.message ?? String(e);
+      this.log.appendLine(`[fixer:${s.fixer}] ${why}`);
+      vscode.window.showWarningMessage(`AIGW Sonar Guard: ${s.fixer} fixer unavailable — ${why}`);
     } finally {
       cts.dispose();
     }
@@ -573,35 +615,20 @@ export class SonarGuard implements vscode.Disposable {
   }
 
   private async callLocal(prompt: string, s: GuardSettings): Promise<string> {
-    const apiKey = await this.context.secrets.get(LOCAL_KEY_SECRET);
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), s.localTimeoutMs);
-    try {
-      const res = await fetch(`${s.localBaseUrl}/chat/completions`, {
-        method: "POST",
-        signal: ctrl.signal,
-        headers: {
-          "Content-Type": "application/json",
-          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-        },
-        body: JSON.stringify({
-          model: s.localModel,
-          temperature: 0.1,
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: prompt },
-          ],
-          ...s.localExtraBody,
-        }),
-      });
-      if (!res.ok) {
-        throw new Error(`local LLM HTTP ${res.status}`);
-      }
-      const j: any = await res.json();
-      return String(j?.choices?.[0]?.message?.content ?? "");
-    } finally {
-      clearTimeout(timer);
-    }
+    const conn: LocalLlmConnection = {
+      baseUrl: s.localBaseUrl,
+      model: s.localModel,
+      apiKey: (await this.context.secrets.get(LOCAL_KEY_SECRET)) ?? "",
+      authHeader: s.localAuthHeader,
+      allowSelfSigned: s.localAllowSelfSigned,
+      extraBody: s.localExtraBody,
+      timeoutMs: s.localTimeoutMs,
+    };
+    const j = await chatCompletion(conn, [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: prompt },
+    ]);
+    return String(j?.choices?.[0]?.message?.content ?? "");
   }
 
   private async callCopilot(prompt: string, s: GuardSettings, token: vscode.CancellationToken): Promise<string> {
@@ -737,6 +764,184 @@ function mergeRanges(ranges: LineRange[]): LineRange[] {
 
 function delay(ms: number) {
   return new Promise<void>((r) => setTimeout(r, ms));
+}
+
+// ------------------------------------------------------- local LLM transport
+
+export type AuthHeader = "bearer" | "api-key" | "x-api-key" | "none";
+
+export interface LocalLlmConnection {
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  authHeader: AuthHeader;
+  allowSelfSigned: boolean;
+  extraBody?: Record<string, unknown>;
+  timeoutMs?: number;
+}
+
+/** Accepts ".../v1", ".../v1/", or a pasted ".../v1/chat/completions". */
+export function normalizeBaseUrl(u: string): string {
+  return String(u ?? "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/chat\/completions$/i, "")
+    .replace(/\/models$/i, "");
+}
+
+class HttpError extends Error {
+  constructor(public readonly status: number, public readonly body: string) {
+    super(`HTTP ${status}${body ? `: ${body.slice(0, 200)}` : ""}`);
+  }
+}
+
+function authHeaders(c: LocalLlmConnection): Record<string, string> {
+  if (!c.apiKey || c.authHeader === "none") {
+    return {};
+  }
+  if (c.authHeader === "api-key") {
+    return { "api-key": c.apiKey };
+  }
+  if (c.authHeader === "x-api-key") {
+    return { "x-api-key": c.apiKey };
+  }
+  return { Authorization: `Bearer ${c.apiKey}` };
+}
+
+/** Small JSON-over-HTTP(S) client (node http/https so self-signed certs can be allowed). */
+function httpJson(c: LocalLlmConnection, method: "GET" | "POST", p: string, body?: unknown): Promise<any> {
+  return new Promise((resolve, reject) => {
+    let u: URL;
+    try {
+      u = new URL(`${normalizeBaseUrl(c.baseUrl)}${p}`);
+    } catch {
+      reject(new Error(`invalid base URL "${c.baseUrl}"`));
+      return;
+    }
+    const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
+    const isHttps = u.protocol === "https:";
+    const req = (isHttps ? https : http).request(
+      u,
+      {
+        method,
+        timeout: c.timeoutMs ?? 60000,
+        headers: {
+          Accept: "application/json",
+          ...(payload ? { "Content-Type": "application/json", "Content-Length": String(payload.length) } : {}),
+          ...authHeaders(c),
+        },
+        ...(isHttps && c.allowSelfSigned ? { rejectUnauthorized: false } : {}),
+      },
+      (res) => {
+        let data = "";
+        res.setEncoding("utf8");
+        res.on("data", (d) => (data += d));
+        res.on("end", () => {
+          const status = res.statusCode ?? 0;
+          if (status < 200 || status >= 300) {
+            reject(new HttpError(status, data.replace(/\s+/g, " ").trim()));
+            return;
+          }
+          try {
+            resolve(data ? JSON.parse(data) : {});
+          } catch {
+            reject(new Error(`response is not JSON: ${data.slice(0, 120)}`));
+          }
+        });
+      }
+    );
+    req.on("timeout", () => req.destroy(new Error(`timeout after ${c.timeoutMs ?? 60000} ms`)));
+    req.on("error", reject);
+    if (payload) {
+      req.write(payload);
+    }
+    req.end();
+  });
+}
+
+export function chatCompletion(
+  c: LocalLlmConnection,
+  messages: { role: string; content: string }[],
+  extra: Record<string, unknown> = {}
+): Promise<any> {
+  return httpJson(c, "POST", "/chat/completions", {
+    model: c.model,
+    temperature: 0.1,
+    messages,
+    ...extra,
+    ...(c.extraBody ?? {}),
+  });
+}
+
+/** Turns transport errors into an actionable one-line hint. */
+export function explainLlmError(e: any, c: LocalLlmConnection): string {
+  const code = e?.code ?? e?.cause?.code ?? "";
+  if (e instanceof HttpError) {
+    if (e.status === 401 || e.status === 403) {
+      return `Authentication failed (HTTP ${e.status}). Check the API key and the auth header type (current: ${c.authHeader}).`;
+    }
+    if (e.status === 404) {
+      return `Endpoint not found (HTTP 404) at ${normalizeBaseUrl(c.baseUrl)}/chat/completions. The base URL usually ends with /v1.`;
+    }
+    if (e.status === 400 && /model/i.test(e.body)) {
+      return `Server rejected the model "${c.model}" (HTTP 400): ${e.body.slice(0, 160)}`;
+    }
+    return e.message;
+  }
+  if (code === "ECONNREFUSED") {
+    return "Connection refused. Is the LLM server running, and are the host and port correct?";
+  }
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") {
+    return "Host not found. Check the base URL, or VPN/DNS access to the LLM server.";
+  }
+  if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY/i.test(code) || /certificate/i.test(e?.message ?? "")) {
+    return `TLS certificate not trusted (${code || e.message}). Enable "Allow self-signed certificate" for an internal CA.`;
+  }
+  return e?.message ?? String(e);
+}
+
+/**
+ * Connection test: lists models (when the server supports /models), then
+ * sends a tiny chat request so the key, header, model and TLS are all proven.
+ */
+export async function testLocalLlm(c: LocalLlmConnection): Promise<{ ok: boolean; text: string }> {
+  if (!normalizeBaseUrl(c.baseUrl)) {
+    return { ok: false, text: "Enter the base URL first." };
+  }
+  if (!c.model) {
+    return { ok: false, text: "Enter the model name first." };
+  }
+  const conn = { ...c, timeoutMs: Math.min(c.timeoutMs ?? 30000, 30000) };
+  let modelNote = "";
+  try {
+    const list = await httpJson(conn, "GET", "/models");
+    const ids: string[] = (list?.data ?? list?.models ?? []).map((m: any) => String(m?.id ?? m?.name ?? m)).filter(Boolean);
+    if (ids.length && !ids.includes(c.model)) {
+      return { ok: false, text: `Connected, but model "${c.model}" is not served. Available: ${ids.slice(0, 8).join(", ")}` };
+    }
+  } catch (e: any) {
+    if (e instanceof HttpError && (e.status === 401 || e.status === 403)) {
+      return { ok: false, text: explainLlmError(e, c) };
+    }
+    if (!(e instanceof HttpError)) {
+      return { ok: false, text: explainLlmError(e, c) };
+    }
+    modelNote = " (server has no /models list)";
+  }
+  const t0 = Date.now();
+  try {
+    const j = await chatCompletion(conn, [{ role: "user", content: "Reply with the single word OK." }], { max_tokens: 64 });
+    const reply = String(j?.choices?.[0]?.message?.content ?? "")
+      .replace(/<think>[\s\S]*?<\/think>/gi, "")
+      .trim()
+      .slice(0, 40);
+    if (!j?.choices?.length) {
+      return { ok: false, text: "Connected, but the response has no 'choices' — is this an OpenAI-compatible endpoint?" };
+    }
+    return { ok: true, text: `Connected to ${c.model} in ${Date.now() - t0} ms${modelNote}. Reply: "${reply || "(empty)"}"` };
+  } catch (e: any) {
+    return { ok: false, text: explainLlmError(e, c) };
+  }
 }
 
 /**

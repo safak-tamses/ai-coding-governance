@@ -2,7 +2,7 @@
   "name": "aigw-vscode",
   "displayName": "AIGW — AI Coding Governance",
   "description": "Govern every AI coding agent (Claude Code, Copilot, Cursor, Gemini, Cline…) from inside VS Code: live policy enforcement, sandboxing, and an audit trail of every ALLOW / DENY decision.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "aigw",
   "private": true,
   "license": "Apache-2.0",
@@ -138,6 +138,10 @@
       {
         "command": "aigw.sonarGuard.setLocalApiKey",
         "title": "AIGW: Sonar Guard — Set Local LLM API Key"
+      },
+      {
+        "command": "aigw.sonarGuard.testLocalLlm",
+        "title": "AIGW: Sonar Guard — Test Local LLM Connection"
       },
       {
         "command": "aigw.sonarGuard.bindSonarLint",
@@ -295,6 +299,28 @@
           "type": "object",
           "default": {},
           "description": "Extra JSON merged into the chat/completions request, e.g. {\"chat_template_kwargs\": {\"enable_thinking\": false}} to turn off GLM thinking on vLLM."
+        },
+        "aigw.sonarGuard.localLlm.authHeader": {
+          "type": "string",
+          "enum": [
+            "bearer",
+            "api-key",
+            "x-api-key",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Authorization: Bearer <key> (vLLM, OpenAI-style gateways)",
+            "api-key: <key> (Azure-style gateways)",
+            "x-api-key: <key>",
+            "No authentication header"
+          ],
+          "default": "bearer",
+          "description": "How the local LLM API key is sent."
+        },
+        "aigw.sonarGuard.localLlm.allowSelfSignedCert": {
+          "type": "boolean",
+          "default": false,
+          "description": "Accept self-signed / internal-CA TLS certificates from the local LLM endpoint."
         },
         "aigw.sonarGuard.localLlm.timeoutMs": {
           "type": "number",
