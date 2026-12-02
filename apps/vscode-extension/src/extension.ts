@@ -5,6 +5,7 @@ import { GatewayController } from "./gateway";
 import { Dashboard } from "./dashboard";
 import { AGENT_CATALOG, AgentsTree, DecisionsTree, StatusTree } from "./views";
 import { GatewayState } from "./types";
+import { SonarGuard, bindSonarLint } from "./sonarGuard";
 
 const FIELD_INJECTION_POLICY = {
   apiVersion: "aigateway.io/v1",
@@ -29,6 +30,20 @@ export function activate(context: vscode.ExtensionContext) {
   const output = vscode.window.createOutputChannel("AI Governance");
   const gw = new GatewayController(output);
   context.subscriptions.push(output, gw);
+
+  // --- Sonar Guard: keep AI-generated code free of Sonar findings ------------
+  const guard = new SonarGuard(context);
+  context.subscriptions.push(
+    guard,
+    vscode.commands.registerCommand("aigw.sonarGuard.menu", () => guard.showMenu()),
+    vscode.commands.registerCommand("aigw.sonarGuard.checkNow", () => guard.checkActiveEditor()),
+    vscode.commands.registerCommand("aigw.sonarGuard.toggle", () =>
+      guard.update("enabled", !guard.settings().enabled)
+    ),
+    vscode.commands.registerCommand("aigw.sonarGuard.selectFixer", () => guard.pickFixer()),
+    vscode.commands.registerCommand("aigw.sonarGuard.setLocalApiKey", () => guard.setLocalApiKey()),
+    vscode.commands.registerCommand("aigw.sonarGuard.bindSonarLint", () => bindSonarLint())
+  );
 
   // --- Tree views ------------------------------------------------------------
   const statusTree = new StatusTree(gw);

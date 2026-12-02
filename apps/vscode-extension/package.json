@@ -119,6 +119,31 @@
         "icon": "$(book)"
       },
       {
+        "command": "aigw.sonarGuard.menu",
+        "title": "AIGW: Sonar Guard Options",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "aigw.sonarGuard.checkNow",
+        "title": "AIGW: Sonar Guard — Check & Fix Current File"
+      },
+      {
+        "command": "aigw.sonarGuard.toggle",
+        "title": "AIGW: Sonar Guard — Enable / Disable"
+      },
+      {
+        "command": "aigw.sonarGuard.selectFixer",
+        "title": "AIGW: Sonar Guard — Choose Fixer for Remaining Findings (Off / Local LLM / Copilot)"
+      },
+      {
+        "command": "aigw.sonarGuard.setLocalApiKey",
+        "title": "AIGW: Sonar Guard — Set Local LLM API Key"
+      },
+      {
+        "command": "aigw.sonarGuard.bindSonarLint",
+        "title": "AIGW: Sonar Guard — Bind SonarQube for IDE to AIGW Sonar Connection"
+      },
+      {
         "command": "aigw.refresh",
         "title": "AIGW: Refresh",
         "icon": "$(refresh)"
@@ -165,6 +190,102 @@
           "type": "boolean",
           "default": false,
           "description": "Start the governance gateway automatically when a workspace with an .aigw folder is opened."
+        },
+        "aigw.sonarGuard.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Sonar Guard: check AI-generated code (Copilot inline/Chat/Agent, any assistant) with SonarQube for IDE and auto-fix findings. Requires the SonarQube for IDE extension in Connected Mode."
+        },
+        "aigw.sonarGuard.trigger": {
+          "type": "string",
+          "enum": ["aiEdit", "save", "both"],
+          "enumDescriptions": [
+            "After a large insertion (accepted Copilot suggestion, agent edit, paste) once editing goes idle",
+            "When the file is saved",
+            "Both"
+          ],
+          "default": "both",
+          "description": "When Sonar Guard runs."
+        },
+        "aigw.sonarGuard.scope": {
+          "type": "string",
+          "enum": ["changedLines", "file"],
+          "default": "changedLines",
+          "description": "Fix only findings on changed lines (cheapest, leaves legacy code alone) or every finding in the file."
+        },
+        "aigw.sonarGuard.autoQuickFix": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply SonarQube's own quick fixes automatically (deterministic, 0 tokens)."
+        },
+        "aigw.sonarGuard.fixer": {
+          "type": "string",
+          "enum": ["off", "local", "copilot"],
+          "enumDescriptions": [
+            "Do not call any model; remaining findings are only reported",
+            "Fix remaining findings with your local OpenAI-compatible LLM (e.g. GLM 5.3)",
+            "Fix remaining findings with the Copilot language model"
+          ],
+          "default": "off",
+          "description": "Who fixes findings that Sonar quick fixes cannot resolve."
+        },
+        "aigw.sonarGuard.maxLlmAttempts": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 2,
+          "description": "Maximum fixer-model rounds per run. 1 = single shot, no feedback loop."
+        },
+        "aigw.sonarGuard.contextLines": {
+          "type": "number",
+          "default": 15,
+          "description": "Lines of surrounding code sent with each finding to the fixer model."
+        },
+        "aigw.sonarGuard.fullFileMaxLines": {
+          "type": "number",
+          "default": 120,
+          "description": "Files up to this many lines are sent whole (better fixes for e.g. 'extract constant'); larger files send only excerpts."
+        },
+        "aigw.sonarGuard.maxRegionsPerFile": {
+          "type": "number",
+          "default": 3,
+          "description": "Upper bound on fixer-model calls per file per run."
+        },
+        "aigw.sonarGuard.waitForAnalysisMs": {
+          "type": "number",
+          "default": 10000,
+          "description": "How long to wait for SonarQube for IDE to finish analysis."
+        },
+        "aigw.sonarGuard.languages": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["java", "typescript", "typescriptreact", "javascript", "javascriptreact"],
+          "description": "VS Code language ids Sonar Guard handles."
+        },
+        "aigw.sonarGuard.localLlm.baseUrl": {
+          "type": "string",
+          "default": "http://localhost:8000/v1",
+          "description": "OpenAI-compatible base URL of your local LLM (vLLM, Ollama /v1, LM Studio, TGI…). The API key is set with 'AIGW: Sonar Guard — Set Local LLM API Key'."
+        },
+        "aigw.sonarGuard.localLlm.model": {
+          "type": "string",
+          "default": "glm-5.3",
+          "description": "Model name sent to the local LLM endpoint."
+        },
+        "aigw.sonarGuard.localLlm.extraBody": {
+          "type": "object",
+          "default": {},
+          "description": "Extra JSON merged into the chat/completions request, e.g. {\"chat_template_kwargs\": {\"enable_thinking\": false}} to turn off GLM thinking on vLLM."
+        },
+        "aigw.sonarGuard.localLlm.timeoutMs": {
+          "type": "number",
+          "default": 60000,
+          "description": "Timeout for one local LLM call."
+        },
+        "aigw.sonarGuard.copilot.modelFamily": {
+          "type": "string",
+          "default": "",
+          "description": "Copilot model family to use for fixes (e.g. gpt-4.1). Empty = first available."
         }
       }
     },

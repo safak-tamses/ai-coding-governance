@@ -1,0 +1,32 @@
+{
+  "apiVersion": "aigateway.io/v1",
+  "kind": "Policy",
+  "metadata": {
+    "id": "no-field-injection",
+    "version": "1.0.0",
+    "owner": "workspace"
+  },
+  "spec": {
+    "scope": {
+      "languages": [
+        "java"
+      ]
+    },
+    "rules": [
+      {
+        "id": "no-field-injection",
+        "trigger": "before_tool_execution",
+        "operation": "workspace.apply_patch",
+        "severity": "CRITICAL",
+        "validator": {
+          "type": "ast",
+          "engine": "java"
+        },
+        "action": {
+          "decision": "DENY",
+          "feedback": "Use constructor injection."
+        }
+      }
+    ]
+  }
+}

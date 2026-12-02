@@ -111,6 +111,26 @@ Open the **Control Panel → Policies** tab (or run **AIGW: Manage Policies**):
    aigw sonar test            # exit 0 = gate OK, exit 1 = gate failed
    ```
 
+## Sonar Guard — keep Copilot-generated code free of Sonar findings
+
+When Copilot (inline, Chat, Agent) or any assistant writes code, Sonar Guard:
+
+1. Lets **SonarQube for IDE** (Connected Mode) analyze it with your server's Quality Profile. This costs 0 tokens.
+2. Applies Sonar's own quick fixes in one batch. This also costs 0 tokens.
+3. If findings remain and you turned it on, has a **local LLM** or the **Copilot model** fix them **once**. Only the findings and the affected code excerpt are sent: no rule catalog, no loop.
+
+Setup:
+
+1. Install **SonarQube for IDE** (`SonarSource.sonarlint-vscode`).
+2. Integrations → save Sonar settings → **Bind SonarQube for IDE to this connection**. Enter the token in the SonarQube for IDE connection once if asked.
+3. In **Sonar Guard**, choose a **Fixer**:
+   - `Off` runs quick fixes only.
+   - `Local LLM` needs a URL and model (e.g. `glm-5.3`); then click **Set local LLM API key**.
+   - `Copilot model` uses Copilot; you can optionally set a model family.
+   Keep **Scope = Changed lines only**: it leaves legacy code alone and is the cheapest option.
+4. Click **Sonar Guard** in the status bar to toggle it, switch the fixer, or check the current file.
+5. Every run is logged to `.aigw/sonar-guard.jsonl`: findings found, quick-fixed and remaining, model calls, and prompt size.
+
 ## Write your own policy (manually)
 
 You can also drop a JSON file in `.aigw/policies/` directly and restart the gateway:
@@ -251,6 +271,27 @@ gateway'e yönlendir. Tek gateway hepsini denetler.
    ```bash
    aigw sonar test            # exit 0 = gate OK, exit 1 = gate başarısız
    ```
+
+## Sonar Guard — Copilot'un ürettiği kodu Sonar bulgusuz tut
+
+Copilot (inline, Chat, Agent) veya başka bir asistan kod yazdığında Sonar Guard akışı şöyle işler:
+
+1. **SonarQube for IDE** (Connected Mode) kodu sunucundaki Quality Profile ile analiz eder. Bu adım 0 token harcar.
+2. Sonar'ın kendi quick-fix'leri tek seferde uygulanır. Bu adım da 0 token harcar.
+3. Kalan bulgu varsa ve seçmişsen **yerel LLM** veya **Copilot modeli** bunları **bir kez** düzeltir. Modele yalnızca bulgular ve ilgili kod parçası gider. Kurallar gönderilmez ve döngü kurulmaz.
+
+Kurulum:
+
+1. **SonarQube for IDE** (`SonarSource.sonarlint-vscode`) eklentisini kur.
+2. Integrations → Sonar bilgilerini kaydet → **Bind SonarQube for IDE to this connection**. İstenirse token'ı SonarQube for IDE bağlantısına bir kez gir.
+3. **Sonar Guard** bölümünde ayarları yap:
+   - **Fixer**: `Off` seçersen yalnızca quick-fix'ler çalışır. `Local LLM` seçersen URL ve model gir (ör. `glm-5.3`), ardından **Set local LLM API key**. `Copilot model` seçersen istersen model ailesini belirt.
+   - **Scope**: `Changed lines only` önerilir. Eski koda dokunmaz ve en ucuz seçenektir.
+4. Durum çubuğundaki **Sonar Guard** öğesine tıklayarak aç/kapat, fixer değiştir veya mevcut dosyayı elle kontrol et.
+5. Her çalışma `.aigw/sonar-guard.jsonl` dosyasına kaydedilir: bulunan, otomatik düzeltilen ve kalan bulgular, model çağrısı sayısı, prompt boyutu.
+
+GLM'in vLLM üzerinde "thinking" modunu kapatmak için `aigw.sonarGuard.localLlm.extraBody` ayarına
+`{"chat_template_kwargs": {"enable_thinking": false}}` gir.
 
 ## Kendi politikanı elle yaz
 

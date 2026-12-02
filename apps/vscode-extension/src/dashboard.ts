@@ -104,6 +104,15 @@ export class Dashboard {
       case "sonar:test":
         await this.testSonar();
         break;
+      case "guard:save":
+        await this.saveGuard(msg.guard);
+        break;
+      case "guard:bind":
+        await vscode.commands.executeCommand("aigw.sonarGuard.bindSonarLint");
+        break;
+      case "guard:key":
+        await vscode.commands.executeCommand("aigw.sonarGuard.setLocalApiKey");
+        break;
     }
   }
 
@@ -237,6 +246,43 @@ export class Dashboard {
 
   private sendIntegrations() {
     this.post({ type: "integrations", integrations: this.readIntegrations(), hasWorkspace: !!this.root() });
+    this.sendGuard();
+  }
+
+  private sendGuard() {
+    const c = vscode.workspace.getConfiguration("aigw.sonarGuard");
+    this.post({
+      type: "guard",
+      guard: {
+        enabled: c.get("enabled", true),
+        fixer: c.get("fixer", "off"),
+        scope: c.get("scope", "changedLines"),
+        maxLlmAttempts: c.get("maxLlmAttempts", 1),
+        baseUrl: c.get("localLlm.baseUrl", "http://localhost:8000/v1"),
+        model: c.get("localLlm.model", "glm-5.3"),
+        copilotFamily: c.get("copilot.modelFamily", ""),
+        sonarInstalled: !!vscode.extensions.getExtension("SonarSource.sonarlint-vscode"),
+      },
+    });
+  }
+
+  private async saveGuard(g: any) {
+    const c = vscode.workspace.getConfiguration("aigw.sonarGuard");
+    const target = this.root() ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+    const fixer = ["off", "local", "copilot"].includes(g?.fixer) ? g.fixer : "off";
+    try {
+      await c.update("enabled", !!g?.enabled, target);
+      await c.update("fixer", fixer, target);
+      await c.update("scope", g?.scope === "file" ? "file" : "changedLines", target);
+      await c.update("maxLlmAttempts", Math.max(0, Math.min(2, Number(g?.maxLlmAttempts) || 0)), target);
+      await c.update("localLlm.baseUrl", String(g?.baseUrl ?? "").trim(), target);
+      await c.update("localLlm.model", String(g?.model ?? "").trim(), target);
+      await c.update("copilot.modelFamily", String(g?.copilotFamily ?? "").trim(), target);
+      vscode.window.showInformationMessage("AIGW: Sonar Guard settings saved.");
+      this.sendGuard();
+    } catch (e: any) {
+      vscode.window.showErrorMessage(`AIGW: could not save Sonar Guard settings — ${e.message}`);
+    }
   }
 
   private async saveIntegrations(cfg: any) {
@@ -444,6 +490,42 @@ export class Dashboard {
         <div class="status" id="s_status"></div>
         <p class="note">Written to <code>.aigw/integrations.json</code> (gitignored). CI uses the same file: <code>aigw sonar test</code>.</p>
       </div>
+
+      <h2>Sonar Guard — AI-generated code</h2>
+      <div class="form">
+        <p class="note" style="margin-top:0">Copilot (inline, Chat, Agent) or any assistant writes code → SonarQube for IDE analyzes it with your server's Quality Profile → Sonar quick fixes are applied (0 tokens) → optionally a model fixes what is left, <b>once</b>. Rules are never sent to the model.</p>
+        <div class="status" id="g_sonar"></div>
+        <div class="toolbar" style="margin-top:10px">
+          <button id="g_bind" class="sec">Bind SonarQube for IDE to this connection</button>
+        </div>
+        <div class="two">
+          <div><label>Sonar Guard</label>
+            <select id="g_enabled"><option value="true">On</option><option value="false">Off</option></select></div>
+          <div><label>Scope</label>
+            <select id="g_scope"><option value="changedLines">Changed lines only</option><option value="file">Whole file</option></select></div>
+        </div>
+        <div class="two">
+          <div><label>Fixer for remaining findings</label>
+            <select id="g_fixer">
+              <option value="off">Off — quick fixes only (0 tokens)</option>
+              <option value="local">Local LLM (e.g. GLM 5.3)</option>
+              <option value="copilot">Copilot model</option>
+            </select></div>
+          <div><label>Max model rounds</label>
+            <select id="g_max"><option value="1">1 (single shot)</option><option value="2">2</option><option value="0">0</option></select></div>
+        </div>
+        <div id="g_local">
+          <div class="two">
+            <div><label>Local LLM base URL (OpenAI-compatible)</label><input id="g_url" placeholder="http://llm.mycompany:8000/v1" /></div>
+            <div><label>Model</label><input id="g_model" placeholder="glm-5.3" /></div>
+          </div>
+          <div class="toolbar" style="margin-top:10px"><button id="g_key" class="sec">Set local LLM API key…</button></div>
+        </div>
+        <div id="g_copilot">
+          <label>Copilot model family (optional)</label><input id="g_family" placeholder="empty = first available, e.g. gpt-4.1" />
+        </div>
+        <div class="toolbar" style="margin-top:14px"><button id="g_save">Save Sonar Guard</button></div>
+      </div>
     </section>
 
     <!-- AGENTS -->
@@ -513,6 +595,10 @@ export class Dashboard {
     else if(m.type==="policies"){ renderPolicies(m.policies,m.hasWorkspace); }
     else if(m.type==="agents"){ renderAgents(m.agents); }
     else if(m.type==="integrations"){ const s=m.integrations.sonar; $("s_url").value=s.url; $("s_key").value=s.projectKey; $("s_token").value=s.token; }
+    else if(m.type==="guard"){ const g=m.guard;
+      $("g_enabled").value=String(g.enabled); $("g_scope").value=g.scope; $("g_fixer").value=g.fixer; $("g_max").value=String(g.maxLlmAttempts);
+      $("g_url").value=g.baseUrl; $("g_model").value=g.model; $("g_family").value=g.copilotFamily; fixerVis();
+      $("g_sonar").innerHTML=g.sonarInstalled?'<span class="ok badge">SonarQube for IDE installed</span>':'<span class="bad badge">SonarQube for IDE not installed — required for analysis</span>'; }
     else if(m.type==="sonar:result"){ const el=$("s_status"); el.innerHTML='<span class="'+(m.pending?"":(m.ok?"ok badge":"bad badge"))+'">'+m.text+'</span>'; }
   });
 
@@ -526,6 +612,13 @@ export class Dashboard {
   $("s_save").onclick=()=>vscode.postMessage({type:"integrations:save",integrations:{sonar:{
     url:$("s_url").value, projectKey:$("s_key").value, token:$("s_token").value }}});
   $("s_test").onclick=()=>vscode.postMessage({type:"sonar:test"});
+  function fixerVis(){ const f=$("g_fixer").value; $("g_local").style.display=f==="local"?"block":"none"; $("g_copilot").style.display=f==="copilot"?"block":"none"; }
+  $("g_fixer").onchange=fixerVis;
+  $("g_bind").onclick=()=>vscode.postMessage({type:"guard:bind"});
+  $("g_key").onclick=()=>vscode.postMessage({type:"guard:key"});
+  $("g_save").onclick=()=>vscode.postMessage({type:"guard:save",guard:{
+    enabled:$("g_enabled").value==="true", scope:$("g_scope").value, fixer:$("g_fixer").value,
+    maxLlmAttempts:Number($("g_max").value), baseUrl:$("g_url").value, model:$("g_model").value, copilotFamily:$("g_family").value }});
 
   vscode.postMessage({type:"ready"});
 </script>
