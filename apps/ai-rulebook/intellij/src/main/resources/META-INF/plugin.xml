@@ -1,0 +1,24 @@
+<idea-plugin>
+  <id>dev.airulebook</id>
+  <name>AI Rulebook</name>
+  <version>1.0.0</version>
+  <vendor>AI Rulebook</vendor>
+  <idea-version since-build="233"/>
+  <description><![CDATA[
+    <p>Make GitHub Copilot and Claude Code follow your company's coding standards, without pasting rules into prompts.</p>
+    <ul>
+      <li>Writes the instruction files the assistants read automatically: a short core on every request, language rules only for matching files, the rest on demand.</li>
+      <li>Keeps formatting and lint rules in your tools, not in the prompt (0 tokens).</li>
+      <li>Pre-commit auto-fix and check, a SonarQube quality gate for CI, and a report-only audit trail of AI edits.</li>
+      <li>Everything is managed with clicks in one panel; the same panel and the same files as the VS Code extension.</li>
+    </ul>
+  ]]></description>
+  <change-notes><![CDATA[1.0.0: first release.]]></change-notes>
+  <depends>com.intellij.modules.platform</depends>
+  <extensions defaultExtensionNs="com.intellij">
+    <toolWindow id="AI Rulebook" anchor="right" icon="/icons/toolwindow.svg"
+                factoryClass="dev.airulebook.RulebookToolWindowFactory"/>
+    <notificationGroup id="AI Rulebook" displayType="BALLOON"/>
+    <postStartupActivity implementation="dev.airulebook.RulebookStartup"/>
+  </extensions>
+</idea-plugin>

@@ -1,0 +1,52 @@
+{
+  "name": "ai-rulebook",
+  "displayName": "AI Rulebook: Company Standards for Copilot & Claude",
+  "description": "One panel to make GitHub Copilot and Claude Code follow your company's coding standards without pasting rules into prompts: token-optimized instruction files, report-only audit, pre-commit checks and a SonarQube quality gate, all set up with clicks.",
+  "version": "1.0.0",
+  "publisher": "ai-rulebook",
+  "private": true,
+  "license": "MIT",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["AI", "Linters", "Other"],
+  "keywords": ["copilot", "claude", "claude code", "coding standards", "guidelines", "instructions", "sonarqube", "governance", "java", "react", "typescript"],
+  "icon": "media/icon.png",
+  "galleryBanner": { "color": "#14173A", "theme": "dark" },
+  "repository": { "type": "git", "url": "https://github.com/safak-tamses/ai-coding-governance.git", "directory": "apps/ai-rulebook" },
+  "activationEvents": ["onStartupFinished"],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "aiRulebook", "title": "AI Rulebook", "icon": "media/activity.svg" }]
+    },
+    "views": {
+      "aiRulebook": [{ "type": "webview", "id": "aiRulebook.panel", "name": "Standards", "icon": "media/activity.svg" }]
+    },
+    "commands": [
+      { "command": "aiRulebook.open", "title": "AI Rulebook: Open", "icon": "$(book)" },
+      { "command": "aiRulebook.openFull", "title": "AI Rulebook: Open in Editor Area", "icon": "$(link-external)" },
+      { "command": "aiRulebook.sync", "title": "AI Rulebook: Sync Instruction Files Now", "icon": "$(sync)" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "aiRulebook.sync", "when": "view == aiRulebook.panel", "group": "navigation@1" },
+        { "command": "aiRulebook.openFull", "when": "view == aiRulebook.panel", "group": "navigation@2" }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node build.js --production",
+    "watch": "node build.js --watch",
+    "typecheck": "tsc -p ./ --noEmit",
+    "test": "node build.js --test && node dist-test/selftest.js",
+    "package": "npm run build && vsce package --no-dependencies",
+    "package:intellij": "npm run build && sh intellij/build.sh"
+  },
+  "devDependencies": {
+    "@types/node": "20.14.0",
+    "@types/vscode": "1.90.0",
+    "@vscode/vsce": "3.2.1",
+    "esbuild": "0.23.1",
+    "jsonc-parser": "3.3.1",
+    "typescript": "5.6.3"
+  }
+}

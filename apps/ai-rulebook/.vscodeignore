@@ -1,0 +1,12 @@
+src/**
+test/**
+intellij/**
+node_modules/**
+dist-test/**
+media/source/**
+**/*.map
+*.vsix
+*.zip
+tsconfig.json
+build.js
+.gitignore
